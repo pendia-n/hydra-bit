@@ -8,7 +8,7 @@ const volume = ref(0.42), brightness = ref(1), musicOn = ref(true)
 const isMobile = ref(false), isFullscreen = ref(false), isPortrait = ref(false), portraitDismissed = ref(false)
 const hud = ref({ hp: 100, round: 1, time: '03:00', kills: 0, npc: '0 / 15', ammo: 24, notice: '' })
 const result = ref(''), leaderboard = ref([])
-let world, audio, music, raf, last = 0, sessionId='', runId='', heartbeat, awarded=new Set()
+let world, audio, music, raf, last = 0, sessionId='', runId='', heartbeat, matchLoop, matchSeq=0, matchBusy=false, finishing=false, awarded=new Set()
 const localeNames = { en:'English', zh:'中文', ja:'日本語', el:'Ελληνικά', de:'Deutsch', fr:'Français', no:'Norsk', es:'Español', ar:'العربية' }
 const displayCopy = {
   en:{fullscreen:'Fullscreen',exit:'Exit fullscreen',rotate:'Turn your phone sideways for landscape play.',continue:'Continue in portrait'},
@@ -22,8 +22,8 @@ const displayCopy = {
   ar:{fullscreen:'ملء الشاشة',exit:'إنهاء ملء الشاشة',rotate:'أدر هاتفك للوضع الأفقي للعب.',continue:'المتابعة بالوضع العمودي'}
 }
 const screenText = key => displayCopy[lang.value]?.[key] ?? displayCopy.en[key]
-const tr = (key) => ({
-  en:{title:'HYDRA / FIELD NOTES',subtitle:'The lake has learned to look back.',solo:'Solo expedition',versus:'Versus machine · 10 min',settings:'Settings',practice:'No entry fee · 10 tokens each 35 cleared rounds',soloCap:'Solo rooms · 35 active games maximum',versusNotice:'Versus entry costs 15 tokens. Rank-based prizes are not available yet.',intro:'Hold the outer forest. Keep the rescue line alive. The water is not empty.',start:'Enter the basin',pause:'Pause',resume:'Return to battle',restart:'New expedition',menu:'Return to menu',hp:'VITALS',round:'ROUND',rescued:'RESCUE LINE',kills:'THREATS DOWN',sound:'Music volume',brightness:'Scene brightness',language:'Language',music:'Battle score',on:'Playing',off:'Paused',lose:'The basin took the field.',win:'The basin is held.',versusResult:'Field standings',you:'You',place:'Place',finish:'Finish round',summon:'Summon a myth',ammo:'Arrow / bolt supply',rescue:'Rescued',move:'WASD move · mouse look · click to lock · 1/2/3 weapon · Space jump · P pause',mobile:'Left side: move · right side: look · buttons: attack / jump',close:'Close'},
+const tr = (key) => key==='versusNotice' ? ({en:'Versus entry costs 15 tokens · 1st earns 20 · 2nd/3rd earn 15.',zh:'机器对战入场费15代币 · 第1名得20 · 第2/3名得15。',ja:'参加費15トークン · 1位は20 · 2位/3位は15トークン。',el:'Είσοδος 15 μάρκες · 1η θέση 20 · 2η/3η θέση 15.',de:'Eintritt 15 Token · Platz 1 erhält 20 · Platz 2/3 erhält 15.',fr:'Entrée 15 jetons · 1re place : 20 · 2e/3e : 15.',no:'Inngang 15 tokens · 1. plass får 20 · 2./3. plass får 15.',es:'Entrada 15 fichas · 1.º recibe 20 · 2.º/3.º reciben 15.',ar:'الدخول 15 رمزًا · المركز الأول 20 · الثاني/الثالث 15.'}[lang.value] ?? '15 tokens to enter · rank 1 earns 20 · ranks 2/3 earn 15.') : ({
+  en:{title:'HYDRA / FIELD NOTES',subtitle:'The lake has learned to look back.',solo:'Solo expedition',versus:'Versus machine · 10 min',settings:'Settings',practice:'No entry fee · 10 tokens each 35 cleared rounds',soloCap:'Solo rooms · 35 active games maximum',versusNotice:'Versus entry costs 15 tokens · 1st earns 20 · 2nd/3rd earn 15.',intro:'Hold the outer forest. Keep the rescue line alive. The water is not empty.',start:'Enter the basin',pause:'Pause',resume:'Return to battle',restart:'New expedition',menu:'Return to menu',hp:'VITALS',round:'ROUND',rescued:'RESCUE LINE',kills:'THREATS DOWN',sound:'Music volume',brightness:'Scene brightness',language:'Language',music:'Battle score',on:'Playing',off:'Paused',lose:'The basin took the field.',win:'The basin is held.',versusResult:'Field standings',you:'You',place:'Place',finish:'Finish round',summon:'Summon a myth',ammo:'Arrow / bolt supply',rescue:'Rescued',move:'WASD move · mouse look · click to lock · 1/2/3 weapon · Space jump · P pause',mobile:'Left side: move · right side: look · buttons: attack / jump',close:'Close'},
   zh:{title:'九首湖 / 前线记录',subtitle:'湖面学会了回望。',solo:'单人远征',versus:'机器对战 · 10分钟',settings:'设置',practice:'无入场费 · 每通过35轮获得10代币',soloCap:'单人房间 · 最多同时35场',versusNotice:'机器对战入场费为15代币，排名奖励尚未开放。',intro:'守住外林，护住救援线。湖水之下并非空无一物。',start:'进入湖盆',pause:'已暂停',resume:'返回战场',restart:'新远征',menu:'返回菜单',hp:'生命',round:'轮次',rescued:'救援线',kills:'击退威胁',sound:'音乐音量',brightness:'场景亮度',language:'语言',music:'战斗音乐',on:'播放中',off:'已暂停',lose:'湖盆吞没了前线。',win:'前线守住了。',versusResult:'战场排名',you:'你',place:'名次',finish:'完成本轮',summon:'召唤神话生物',ammo:'箭矢 / 弹药',rescue:'已救援',move:'WASD移动 · 鼠标视角 · 点击锁定 · 1/2/3武器 · 空格跳跃 · P暂停',mobile:'左侧移动 · 右侧转视角 · 按钮攻击 / 跳跃',close:'关闭'},
   ja:{title:'ハイドラ / 野帳',subtitle:'湖がこちらを見返すようになった。',solo:'ソロ遠征',versus:'マシン対戦 · 10分',settings:'設定',practice:'参加費なし · 35ラウンド突破ごとに10トークン',soloCap:'ソロルーム · 同時最大35ゲーム',versusNotice:'マシン対戦は参加費15トークンです。順位報酬はまだ利用できません。',intro:'森の外縁を守れ。救助隊を守れ。水面の下は空ではない。',start:'湖盆へ入る',pause:'一時停止',resume:'戦場へ戻る',restart:'新たな遠征',menu:'メニューへ',hp:'体力',round:'ラウンド',rescued:'救助ライン',kills:'撃退数',sound:'音量',brightness:'画面の明るさ',language:'言語',music:'戦闘音楽',on:'再生中',off:'停止中',lose:'湖盆に前線を奪われた。',win:'前線を守り抜いた。',versusResult:'戦績',you:'あなた',place:'順位',finish:'ラウンド終了',summon:'神話を召喚',ammo:'矢 / 弾薬',rescue:'救助',move:'WASD移動 · マウス視点 · クリックでロック · 1/2/3武器 · Spaceジャンプ · P一時停止',mobile:'左側で移動 · 右側で視点 · ボタンで攻撃 / ジャンプ',close:'閉じる'},
   el:{title:'ΥΔΡΑ / ΗΜΕΡΟΛΟΓΙΟ ΠΕΔΙΟΥ',subtitle:'Η λίμνη έμαθε να κοιτάζει πίσω.',solo:'Ατομική αποστολή',versus:'Αντίπαλος μηχανή · 10 λεπτά',settings:'Ρυθμίσεις',practice:'Χωρίς είσοδο · 10 μάρκες ανά 35 γύρους',soloCap:'Έως 35 ενεργά ατομικά παιχνίδια',versusNotice:'Η είσοδος κοστίζει 15 μάρκες. Τα έπαθλα κατάταξης δεν είναι ακόμη διαθέσιμα.',intro:'Κρατήστε το δάσος. Προστατέψτε τη γραμμή διάσωσης.',start:'Είσοδος στη λεκάνη',pause:'Παύση',resume:'Επιστροφή στη μάχη',restart:'Νέα αποστολή',menu:'Μενού',hp:'ΖΩΗ',round:'ΓΥΡΟΣ',rescued:'ΔΙΑΣΩΣΕΙΣ',kills:'ΑΠΕΙΛΕΣ',sound:'Ένταση μουσικής',brightness:'Φωτεινότητα σκηνής',language:'Γλώσσα',music:'Μουσική μάχης',on:'Παίζει',off:'Σε παύση',lose:'Η λίμνη κατέλαβε το πεδίο.',win:'Το πεδίο κρατήθηκε.',versusResult:'Κατάταξη πεδίου',you:'Εσύ',place:'Θέση',finish:'Τέλος γύρου',summon:'Κάλεσε μύθο',ammo:'Βέλη / πυρομαχικά',rescue:'Διάσωση',move:'WASD κίνηση · ποντίκι θέαση · κλικ κλείδωμα · 1/2/3 όπλο · Space άλμα · P παύση',mobile:'Αριστερά κίνηση · δεξιά θέαση · κουμπιά επίθεση / άλμα',close:'Κλείσιμο'},
@@ -48,22 +48,48 @@ function updateHud(next) {
 }
 async function start(which = 'solo') {
   if(isMobile.value&&!document.fullscreenElement) enterImmersive()
-  runId=crypto.randomUUID();awarded=new Set()
+  runId=crypto.randomUUID();awarded=new Set();matchSeq=0;finishing=false
   if(which==='solo'){
     sessionId=runId
     const response=await fetch('/api/solo-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})})
     if(!response.ok){const data=await response.json().catch(()=>({}));updateHud({notice:data.error||'Solo expedition unavailable'});return}
     clearInterval(heartbeat);heartbeat=setInterval(()=>fetch('/api/solo-sessions/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})}).catch(()=>{}),30000)
   } else {
-    const response=await fetch('/api/economy/entry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId})})
+    const response=await fetch('/api/versus/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId})})
     if(!response.ok){const data=await response.json().catch(()=>({}));updateHud({notice:data.error||'Sign in and keep 15 tokens available to enter'});return}
   }
   mode.value = which === 'solo' ? 'solo-playing' : 'versus-playing'; result.value = ''; leaderboard.value = []
   world?.dispose(); world = new HydraWorld(canvas.value, { onUpdate:updateHud, onEnd:finishGame, onAudio:ensureMusic, brightness:brightness.value })
   world.start(which); ensureMusic(); if(musicOn.value)music?.play().catch(()=>{})
-  if (which === 'versus') setTimeout(() => { if (mode.value==='versus-playing') { leaderboard.value=world?.standings() ?? []; mode.value='result'; result.value=tr('versusResult') } }, 600000)
+  if (which === 'versus') { clearInterval(matchLoop);matchLoop=setInterval(sendVersusInput,100) }
 }
-function finishGame(data) { if(sessionId){fetch('/api/solo-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})}).catch(()=>{});sessionId='';clearInterval(heartbeat)} if (mode.value === 'versus-playing'&&!data.standings?.length)return; mode.value='result'; result.value=data.won?tr('win'):tr('lose'); leaderboard.value=data.standings||[] }
+async function sendVersusInput() {
+  if(mode.value!=='versus-playing'||matchBusy||!world)return
+  matchBusy=true
+  const input=world.serverInputSnapshot(), shotIds=input.shotIds
+  try{
+    const response=await fetch('/api/versus/step',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId,seq:++matchSeq,...input})})
+    const data=await response.json().catch(()=>({}))
+    if(response.ok){world.acknowledgeServerShots(shotIds);updateHud({serverScore:data.score,serverThreats:data.threats,serverRescues:data.rescues});if(data.ended)finishGame({won:false})}
+  }catch{}finally{matchBusy=false}
+}
+async function finishGame(data) {
+  if(sessionId){fetch('/api/solo-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})}).catch(()=>{});sessionId='';clearInterval(heartbeat)}
+  if(mode.value==='versus-playing'){
+    if(finishing)return
+    finishing=true;clearInterval(matchLoop)
+    try{
+      const response=await fetch('/api/versus/finish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId})})
+      const data=await response.json().catch(()=>({}))
+      if(!response.ok){leaderboard.value=[];result.value=tr('lose')+' · '+(data.error||'The match result could not be verified.');mode.value='result';return}
+      leaderboard.value=data.standings||[]
+      result.value=data.rank===1?`1st place · ${data.reward||0} tokens earned`:data.rank<=3?`${data.rank}${data.rank===2?'nd':'rd'} place · ${data.reward||0} tokens earned`:'Match complete · no prize this time'
+      mode.value='result'
+    }catch{leaderboard.value=[];result.value=tr('lose')+' · Match result could not be verified.';mode.value='result'}
+    return
+  }
+  mode.value='result';result.value=data.won?tr('win'):tr('lose');leaderboard.value=[]
+}
 function ensureMusic() { if (!music && audio) { music=new Audio('/Crown_of_the_Fallen_Titan.mp3'); music.loop=true; music.volume=volume.value } }
 function toggleMusic() { musicOn.value=!musicOn.value; ensureMusic(); if(musicOn.value){if(music)music.playbackRate=(hud.value.hp<=15||(hud.value.npcDeaths??0)>=4)?1.75:1;music?.play().catch(()=>{})}else music?.pause() }
 function changeVolume() { ensureMusic(); if(music)music.volume=volume.value }
@@ -78,7 +104,7 @@ function refreshDisplayState(){isFullscreen.value=!!document.fullscreenElement;i
 function fullscreen() { canvas.value?.requestPointerLock?.() }
 function loop(t) { raf=requestAnimationFrame(loop); if(t-last>100){ last=t; if(world){const s=world.snapshot();if(s)updateHud(s)} } }
 onMounted(()=>{ ensureAudioContext(); ensureMusic(); music.volume=volume.value; isMobile.value=!!(navigator.userAgentData?.mobile||window.matchMedia('(pointer: coarse)').matches&&window.innerWidth<900);refreshDisplayState();window.addEventListener('orientationchange',refreshDisplayState);document.addEventListener('fullscreenchange',refreshDisplayState);raf=requestAnimationFrame(loop); const keydown=e=>{ if(e.code==='Escape'||e.code==='KeyP'){pause();return} if(mode.value==='paused'&&e.code==='Space'){resume();return} if(mode.value.endsWith('playing')){ if(['Digit1','Digit2','Digit3'].includes(e.code))world?.setWeapon(+e.code.slice(-1)-1); if(e.code==='Space')world?.jump(); if(e.code==='KeyG')world?.summon() } }; window.addEventListener('keydown',keydown); window.addEventListener('pointerdown',ensureAudioContext,{once:true}); onBeforeUnmount(()=>{window.removeEventListener('keydown',keydown);window.removeEventListener('orientationchange',refreshDisplayState);document.removeEventListener('fullscreenchange',refreshDisplayState)}) })
-onBeforeUnmount(()=>{cancelAnimationFrame(raf);world?.dispose();music?.pause()})
+onBeforeUnmount(()=>{cancelAnimationFrame(raf);clearInterval(matchLoop);clearInterval(heartbeat);world?.dispose();music?.pause()})
 </script>
 
 <template>

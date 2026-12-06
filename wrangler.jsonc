@@ -11,9 +11,15 @@
 	"compatibility_date": "2026-12-01",
 	"main": "server/index.js",
 	"durable_objects": {
-		"bindings": [{ "name": "SOLO_SESSIONS", "class_name": "SoloSessionRegistry" }]
+		"bindings": [
+			{ "name": "SOLO_SESSIONS", "class_name": "SoloSessionRegistry" },
+			{ "name": "VERSUS_MATCHES", "class_name": "VersusMatchRegistry" }
+		]
 	},
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["SoloSessionRegistry"] }],
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["SoloSessionRegistry"] },
+		{ "tag": "v2", "new_sqlite_classes": ["VersusMatchRegistry"] }
+	],
 	"services": [
 		{ "binding": "BALAGAN", "service": "balagan" },
 		{ "binding": "BALAGAN_WALLET", "service": "balagan-game-wallet" }
