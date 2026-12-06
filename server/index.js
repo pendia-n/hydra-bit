@@ -1,13 +1,100 @@
+const json = (body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}})
+const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
+const HUB='https://balagan.live', GAME='hydra-bit', SESSION='__Host-balagan', PENDING='__Host-balagan-handoff'
+const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('')
+const random=n=>hex(crypto.getRandomValues(new Uint8Array(n)))
+const cookie=(request,name)=>request.headers.get('Cookie')?.split(/;\s*/).find(x=>x.startsWith(name+'='))?.slice(name.length+1)
+const redirect=(url,cookies=[])=>{const h=new Headers({Location:url,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});for(const c of cookies)h.append('Set-Cookie',c);return new Response(null,{status:303,headers:h})}
+const safePath=value=>typeof value==='string'&&value.startsWith('/')&&!value.startsWith('//')&&!/[\\\x00-\x1f\x7f]/.test(value)?new URL(value,'https://game.invalid').pathname+new URL(value,'https://game.invalid').search+new URL(value,'https://game.invalid').hash:'/';
+async function auth(request,env){
+ const url=new URL(request.url);if(request.method!=='GET')return null
+ if(url.pathname==='/auth/start'){
+  const verifier=random(32),state=random(16),challenge=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))
+  const query=new URLSearchParams({game:GAME,challenge,state});const next=safePath(url.searchParams.get('next'))
+  return redirect(HUB+'/api/authorize?'+query,[PENDING+'='+encodeURIComponent(JSON.stringify({verifier,state,next}))+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=900'])
+ }
+ if(url.pathname!=='/auth/callback')return null
+ let pending;try{pending=JSON.parse(decodeURIComponent(cookie(request,PENDING)||'null'))}catch{pending=null}
+ const code=url.searchParams.get('code');if(!pending||!code||pending.state!==url.searchParams.get('state'))return new Response('Sign-in expired. Return to Hydra Bit and sign in again.',{status:400})
+ const exchange=await env.BALAGAN.fetch(new Request(HUB+'/api/exchange',{method:'POST',headers:{'X-Balagan-Game':GAME,'X-Balagan-Code':code,'X-Balagan-Proof':pending.verifier}}))
+ if(!exchange.ok)return new Response('Sign-in expired. Return to Hydra Bit and sign in again.',{status:401})
+ const data=await exchange.json();if(typeof data.token!=='string'||!Number.isSafeInteger(data.expiresAt))return new Response('Could not verify sign-in.',{status:502})
+ const age=Math.max(0,Math.min(data.expiresAt-Math.floor(Date.now()/1000),77*86400));if(!age)return new Response('Sign-in expired.',{status:401})
+ return redirect(safePath(pending.next),[PENDING+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',SESSION+'='+data.token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age])
+}
+async function gameUser(request,env){const token=cookie(request,SESSION);if(!token)return null;const res=await env.BALAGAN.fetch(new Request(HUB+'/api/session',{headers:{'X-Balagan-Game':GAME,Authorization:'Bearer '+token}}));return res.ok?res.json():null}
+const wallet=(env,path,data)=>env.BALAGAN_WALLET.fetch(new Request('https://wallet.internal/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}))
+
+export class SoloSessionRegistry {
+  constructor(state) {
+    this.state=state
+    this.ready=state.blockConcurrencyWhile(async()=>{
+      state.storage.sql.exec('CREATE TABLE IF NOT EXISTS active_solo (id TEXT PRIMARY KEY, touched INTEGER NOT NULL, started INTEGER NOT NULL DEFAULT 0, awarded INTEGER NOT NULL DEFAULT 0)')
+      try{state.storage.sql.exec('ALTER TABLE active_solo ADD COLUMN started INTEGER NOT NULL DEFAULT 0')}catch{}
+      try{state.storage.sql.exec('ALTER TABLE active_solo ADD COLUMN awarded INTEGER NOT NULL DEFAULT 0')}catch{}
+    })
+  }
+  async fetch(request) {
+    await this.ready
+    const body=await request.json().catch(()=>null)
+    if(!body||!uuid.test(body.id||''))return json({error:'session'},400)
+    const now=Date.now(), stale=now-120000
+    this.state.storage.sql.exec('DELETE FROM active_solo WHERE touched < ?',stale)
+    if(body.action==='start'){
+      const current=this.state.storage.sql.exec('SELECT id FROM active_solo WHERE id=?',body.id).toArray()
+      if(!current.length){
+        const count=this.state.storage.sql.exec('SELECT COUNT(*) AS count FROM active_solo').toArray()[0]?.count??0
+        if(count>=35)return json({error:'All 35 solo expeditions are occupied. Try again shortly.',active:count,limit:35},429)
+        this.state.storage.sql.exec('INSERT INTO active_solo(id,touched,started,awarded) VALUES(?,?,?,0)',body.id,now,now)
+      }else this.state.storage.sql.exec('UPDATE active_solo SET touched=? WHERE id=?',now,body.id)
+      return json({ok:true,active:this.state.storage.sql.exec('SELECT COUNT(*) AS count FROM active_solo').toArray()[0].count,limit:35})
+    }
+    if(body.action==='heartbeat'){
+      const result=this.state.storage.sql.exec('UPDATE active_solo SET touched=? WHERE id=?',now,body.id)
+      return json({ok:result.rowsWritten>0})
+    }
+    if(body.action==='reward'){
+      if(![35,70].includes(body.milestone))return json({error:'milestone'},400)
+      const row=this.state.storage.sql.exec('SELECT started,awarded FROM active_solo WHERE id=?',body.id).toArray()[0]
+      if(!row||now-row.started<body.milestone*180000)return json({error:'not-earned'},409)
+      const bit=body.milestone===35?1:2
+      if(row.awarded&bit)return json({ok:true,duplicate:true})
+      this.state.storage.sql.exec('UPDATE active_solo SET awarded=awarded|? WHERE id=?',bit,body.id)
+      return json({ok:true})
+    }
+    if(body.action==='end'){
+      this.state.storage.sql.exec('DELETE FROM active_solo WHERE id=?',body.id)
+      return json({ok:true})
+    }
+    return json({error:'action'},400)
+  }
+}
+
 export default {
-	fetch(request) {
-		const url = new URL(request.url);
-
-		if (url.pathname.startsWith("/api/")) {
-			return Response.json({
-				name: "Cloudflare",
-			});
-		}
-
-		return new Response(null, { status: 404 });
-	},
-};
+  async fetch(request,env){
+    const url=new URL(request.url)
+    const authResponse=await auth(request,env);if(authResponse)return authResponse
+    if(url.pathname.startsWith('/api/solo-sessions/')){
+      if(request.method!=='POST')return json({error:'method'},405)
+      const action=url.pathname.split('/').at(-1)
+      if(!['start','heartbeat','end'].includes(action))return json({error:'route'},404)
+      const body=await request.json().catch(()=>({}))
+      const id=env.SOLO_SESSIONS.idFromName('hydra-solo-cap')
+      const response=await env.SOLO_SESSIONS.get(id).fetch('https://sessions/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,action})})
+      if(action==='start'&&response.ok){const user=await gameUser(request,env);if(user?.id){const paid=await wallet(env,'/entry',{userId:user.id,game:'hydra-bit-solo',runId:body.id});if(!paid.ok)return paid}}
+      return response
+    }
+    if(url.pathname==='/api/economy/entry'||url.pathname==='/api/economy/reward'){
+      if(request.method!=='POST')return json({error:'method'},405)
+      const user=await gameUser(request,env);if(!user?.id)return json({error:'Sign in to use the Balagan wallet.',signIn:'/auth/start'},401)
+      const data=await request.json().catch(()=>({}));if(typeof data.runId!=='string'||!uuid.test(data.runId))return json({error:'run'},400)
+      if(url.pathname.endsWith('/entry'))return wallet(env,'/entry',{userId:user.id,game:GAME,runId:data.runId})
+      if(!Number.isSafeInteger(data.milestone)||![35,70].includes(data.milestone))return json({error:'milestone'},400)
+      const id=env.SOLO_SESSIONS.idFromName('hydra-solo-cap')
+      const earned=await env.SOLO_SESSIONS.get(id).fetch('https://sessions/reward',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:data.runId,action:'reward',milestone:data.milestone})})
+      if(!earned.ok)return earned
+      return wallet(env,'/hydra-reward',{userId:user.id,game:GAME,runId:data.runId,milestone:data.milestone})
+    }
+    return new Response(null,{status:404})
+  }
+}

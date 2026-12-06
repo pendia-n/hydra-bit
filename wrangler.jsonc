@@ -5,8 +5,19 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "hydra-bit",
+	"routes": [
+		{ "pattern": "hydra-bit.balagan.live", "custom_domain": true }
+	],
 	"compatibility_date": "2026-12-01",
 	"main": "server/index.js",
+	"durable_objects": {
+		"bindings": [{ "name": "SOLO_SESSIONS", "class_name": "SoloSessionRegistry" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["SoloSessionRegistry"] }],
+	"services": [
+		{ "binding": "BALAGAN", "service": "balagan" },
+		{ "binding": "BALAGAN_WALLET", "service": "balagan-game-wallet" }
+	],
 	"assets": {
 		"not_found_handling": "single-page-application"
 	},

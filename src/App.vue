@@ -1,107 +1,82 @@
 <script setup>
-import { RouterLink, RouterView } from 'vue-router'
-import HelloWorld from './components/HelloWorld.vue'
-import { ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { HydraWorld } from './game/HydraWorld.js'
 
-const name = ref('Unknown')
+const canvas = ref(null)
+const mode = ref('menu'), settingsOpen = ref(false), lang = ref('en')
+const volume = ref(0.42), brightness = ref(1), musicOn = ref(true)
+const hud = ref({ hp: 100, round: 1, time: '03:00', kills: 0, npc: '0 / 15', ammo: 24, notice: '' })
+const result = ref(''), leaderboard = ref([])
+let world, audio, music, raf, last = 0, sessionId='', runId='', heartbeat, awarded=new Set()
+const localeNames = { en:'English', zh:'中文', ja:'日本語', el:'Ελληνικά', de:'Deutsch', fr:'Français', no:'Norsk', es:'Español', ar:'العربية' }
+const tr = (key) => ({
+  en:{title:'HYDRA / FIELD NOTES',subtitle:'The lake has learned to look back.',solo:'Solo expedition',versus:'Versus machine · 10 min',settings:'Settings',practice:'No entry fee · 10 tokens each 35 cleared rounds',soloCap:'Solo rooms · 35 active games maximum',intro:'Hold the outer forest. Keep the rescue line alive. The water is not empty.',start:'Enter the basin',pause:'Paused',resume:'Return to battle',restart:'New expedition',menu:'Return to menu',hp:'VITALS',round:'ROUND',rescued:'RESCUE LINE',kills:'THREATS DOWN',sound:'Music volume',brightness:'Scene brightness',language:'Language',music:'Battle score',on:'Playing',off:'Paused',lose:'The basin took the field.',win:'The basin is held.',versusResult:'Field standings',you:'You',place:'Place',finish:'Finish round',summon:'Summon a myth',ammo:'Arrow / bolt supply',rescue:'Rescued',move:'WASD move · mouse look · click to lock · 1/2/3 weapon · Space jump · P pause',mobile:'Left side: move · right side: look · buttons: attack / jump',close:'Close'},
+  zh:{title:'九首湖 / 前线记录',subtitle:'湖面学会了回望。',solo:'单人远征',versus:'机器对战 · 10分钟',settings:'设置',practice:'无入场费 · 每通过35轮获得10代币',soloCap:'单人房间 · 最多同时35场',intro:'守住外林，护住救援线。湖水之下并非空无一物。',start:'进入湖盆',pause:'已暂停',resume:'返回战场',restart:'新远征',menu:'返回菜单',hp:'生命',round:'轮次',rescued:'救援线',kills:'击退威胁',sound:'音乐音量',brightness:'场景亮度',language:'语言',music:'战斗音乐',on:'播放中',off:'已暂停',lose:'湖盆吞没了前线。',win:'前线守住了。',versusResult:'战场排名',you:'你',place:'名次',finish:'完成本轮',summon:'召唤神话生物',ammo:'箭矢 / 弹药',rescue:'已救援',move:'WASD移动 · 鼠标视角 · 点击锁定 · 1/2/3武器 · 空格跳跃 · P暂停',mobile:'左侧移动 · 右侧转视角 · 按钮攻击 / 跳跃',close:'关闭'},
+  ja:{title:'ハイドラ / 野帳',subtitle:'湖がこちらを見返すようになった。',solo:'ソロ遠征',versus:'マシン対戦 · 10分',settings:'設定',practice:'参加費なし · 35ラウンド突破ごとに10トークン',soloCap:'ソロルーム · 同時最大35ゲーム',intro:'森の外縁を守れ。救助隊を守れ。水面の下は空ではない。',start:'湖盆へ入る',pause:'一時停止',resume:'戦場へ戻る',restart:'新たな遠征',menu:'メニューへ',hp:'体力',round:'ラウンド',rescued:'救助ライン',kills:'撃退数',sound:'音量',brightness:'画面の明るさ',language:'言語',music:'戦闘音楽',on:'再生中',off:'停止中',lose:'湖盆に前線を奪われた。',win:'前線を守り抜いた。',versusResult:'戦績',you:'あなた',place:'順位',finish:'ラウンド終了',summon:'神話を召喚',ammo:'矢 / 弾薬',rescue:'救助',move:'WASD移動 · マウス視点 · クリックでロック · 1/2/3武器 · Spaceジャンプ · P一時停止',mobile:'左側で移動 · 右側で視点 · ボタンで攻撃 / ジャンプ',close:'閉じる'},
+  el:{title:'ΥΔΡΑ / ΗΜΕΡΟΛΟΓΙΟ ΠΕΔΙΟΥ',subtitle:'Η λίμνη έμαθε να κοιτάζει πίσω.',solo:'Ατομική αποστολή',versus:'Αντίπαλος μηχανή · 10 λεπτά',settings:'Ρυθμίσεις',practice:'Χωρίς είσοδο · 10 μάρκες ανά 35 γύρους',soloCap:'Έως 35 ενεργά ατομικά παιχνίδια',intro:'Κρατήστε το δάσος. Προστατέψτε τη γραμμή διάσωσης.',start:'Είσοδος στη λεκάνη',pause:'Παύση',resume:'Επιστροφή στη μάχη',restart:'Νέα αποστολή',menu:'Μενού',hp:'ΖΩΗ',round:'ΓΥΡΟΣ',rescued:'ΔΙΑΣΩΣΕΙΣ',kills:'ΑΠΕΙΛΕΣ',sound:'Ένταση μουσικής',brightness:'Φωτεινότητα σκηνής',language:'Γλώσσα',music:'Μουσική μάχης',on:'Παίζει',off:'Σε παύση',lose:'Η λίμνη κατέλαβε το πεδίο.',win:'Το πεδίο κρατήθηκε.',versusResult:'Κατάταξη πεδίου',you:'Εσύ',place:'Θέση',finish:'Τέλος γύρου',summon:'Κάλεσε μύθο',ammo:'Βέλη / πυρομαχικά',rescue:'Διάσωση',move:'WASD κίνηση · ποντίκι θέαση · κλικ κλείδωμα · 1/2/3 όπλο · Space άλμα · P παύση',mobile:'Αριστερά κίνηση · δεξιά θέαση · κουμπιά επίθεση / άλμα',close:'Κλείσιμο'},
+  de:{title:'HYDRA / FELDNOTIZEN',subtitle:'Der See hat gelernt zurückzublicken.',solo:'Solo-Expedition',versus:'Gegen Maschine · 10 Min.',settings:'Einstellungen',practice:'Kein Eintritt · 10 Token je 35 geschaffte Runden',soloCap:'Maximal 35 aktive Solo-Spiele',intro:'Haltet den äußeren Wald. Schützt die Rettungslinie.',start:'Ins Becken gehen',pause:'Pausiert',resume:'Zurück in den Kampf',restart:'Neue Expedition',menu:'Zum Menü',hp:'LEBEN',round:'RUNDE',rescued:'RETTUNG',kills:'GEFAHREN',sound:'Musiklautstärke',brightness:'Szenenhelligkeit',language:'Sprache',music:'Kampfmusik',on:'Läuft',off:'Pausiert',lose:'Das Becken hat das Feld eingenommen.',win:'Das Feld ist gehalten.',versusResult:'Feldwertung',you:'Du',place:'Platz',finish:'Runde beenden',summon:'Mythos rufen',ammo:'Pfeile / Munition',rescue:'Gerettet',move:'WASD bewegen · Mausblick · Klick sperrt Maus · 1/2/3 Waffe · Leertaste springen · P Pause',mobile:'Links bewegen · rechts blicken · Tasten: Angriff / Sprung',close:'Schließen'},
+  fr:{title:'HYDRA / NOTES DE TERRAIN',subtitle:'Le lac a appris à regarder en retour.',solo:'Expédition solo',versus:'Contre la machine · 10 min',settings:'Réglages',practice:'Sans entrée · 10 jetons tous les 35 rounds',soloCap:'35 parties solo actives maximum',intro:'Tenez la forêt extérieure. Protégez la ligne de secours.',start:'Entrer dans le bassin',pause:'En pause',resume:'Reprendre le combat',restart:'Nouvelle expédition',menu:'Retour au menu',hp:'VIE',round:'ROUND',rescued:'SECOURS',kills:'MENACES',sound:'Volume musical',brightness:'Luminosité',language:'Langue',music:'Musique de combat',on:'En lecture',off:'En pause',lose:'Le bassin a pris le terrain.',win:'Le terrain est tenu.',versusResult:'Classement',you:'Vous',place:'Place',finish:'Fin du round',summon:'Invoquer un mythe',ammo:'Flèches / munitions',rescue:'Secourus',move:'WASD bouger · souris viser · clic verrouiller · 1/2/3 arme · Espace sauter · P pause',mobile:'Gauche : bouger · droite : viser · boutons : tirer / sauter',close:'Fermer'},
+  no:{title:'HYDRA / FELTNOTATER',subtitle:'Innsjøen har lært å se tilbake.',solo:'Soloekspedisjon',versus:'Mot maskinen · 10 min',settings:'Innstillinger',practice:'Ingen inngang · 10 tokens per 35 fullførte runder',soloCap:'Maks 35 aktive solospill',intro:'Hold den ytre skogen. Beskytt redningslinjen.',start:'Gå inn i bassenget',pause:'Satt på pause',resume:'Tilbake til kampen',restart:'Ny ekspedisjon',menu:'Til menyen',hp:'LIV',round:'RUNDE',rescued:'REDNING',kills:'TRUSLER',sound:'Musikkvolum',brightness:'Lysstyrke',language:'Språk',music:'Kampspor',on:'Spiller',off:'Pauset',lose:'Bassenget tok området.',win:'Området er sikret.',versusResult:'Resultater',you:'Du',place:'Plass',finish:'Avslutt runde',summon:'Tilkall et mytevesen',ammo:'Piler / ammunisjon',rescue:'Reddet',move:'WASD beveg · mus sikt · klikk låser · 1/2/3 våpen · Space hopp · P pause',mobile:'Venstre: beveg · høyre: sikt · knapper: skyt / hopp',close:'Lukk'},
+  es:{title:'HYDRA / CUADERNO DE CAMPO',subtitle:'El lago aprendió a mirar de vuelta.',solo:'Expedición en solitario',versus:'Contra la máquina · 10 min',settings:'Ajustes',practice:'Sin entrada · 10 fichas cada 35 rondas',soloCap:'Máximo 35 partidas en solitario activas',intro:'Defiende el bosque exterior. Protege la línea de rescate.',start:'Entrar en la cuenca',pause:'En pausa',resume:'Volver al combate',restart:'Nueva expedición',menu:'Volver al menú',hp:'VIDA',round:'RONDA',rescued:'RESCATE',kills:'AMENAZAS',sound:'Volumen de música',brightness:'Brillo de escena',language:'Idioma',music:'Música de batalla',on:'Sonando',off:'En pausa',lose:'La cuenca tomó el campo.',win:'El campo está protegido.',versusResult:'Clasificación',you:'Tú',place:'Puesto',finish:'Terminar ronda',summon:'Invocar mito',ammo:'Flechas / munición',rescue:'Rescatados',move:'WASD mover · ratón mirar · clic bloquear · 1/2/3 arma · Espacio saltar · P pausa',mobile:'Izquierda: mover · derecha: mirar · botones: atacar / saltar',close:'Cerrar'},
+  ar:{title:'هيدرا / ملاحظات الميدان',subtitle:'تعلّمت البحيرة أن تنظر إلينا.',solo:'مهمة فردية',versus:'ضد الآلة · 10 دقائق',settings:'الإعدادات',practice:'بلا رسوم دخول · 10 رموز كل 35 جولة',soloCap:'حد أقصى 35 لعبة فردية نشطة',intro:'احمِ الغابة الخارجية وخط الإنقاذ. سطح البحيرة ليس خالياً.',start:'ادخل الحوض',pause:'متوقف مؤقتاً',resume:'عد إلى المعركة',restart:'مهمة جديدة',menu:'العودة إلى القائمة',hp:'الصحة',round:'الجولة',rescued:'الإنقاذ',kills:'التهديدات',sound:'مستوى الموسيقى',brightness:'سطوع المشهد',language:'اللغة',music:'موسيقى المعركة',on:'تعمل',off:'متوقفة',lose:'استولت البحيرة على الميدان.',win:'تم الحفاظ على الميدان.',versusResult:'ترتيب الميدان',you:'أنت',place:'المركز',finish:'إنهاء الجولة',summon:'استدعاء أسطورة',ammo:'السهام / الذخيرة',rescue:'تم إنقاذهم',move:'WASD للحركة · الفأرة للنظر · انقر للتثبيت · 1/2/3 للسلاح · Space للقفز · P للإيقاف',mobile:'الجهة اليسرى للحركة · اليمنى للنظر · الأزرار للهجوم / القفز',close:'إغلاق'}
+}[lang.value]?.[key] ?? key)
 
-const getName = async () => {
-  const res = await fetch('/api/')
-  const data = await res.json()
-  name.value = data.name
+function updateHud(next) {
+  hud.value = { ...hud.value, ...next }
+  if (music) music.playbackRate = musicOn.value && (hud.value.hp <= 15 || (next.npcDeaths ?? 0) >= 4) ? 1.75 : 1
+  if(mode.value==='solo-playing'&&runId&&Number.isInteger(next.round)){
+    const milestone=next.round-1
+    if([35,70].includes(milestone)&&!awarded.has(milestone)){
+      awarded.add(milestone)
+      fetch('/api/economy/reward',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId,milestone})})
+        .then(async r=>{const d=await r.json().catch(()=>({}));if(r.ok)updateHud({notice:`${milestone} rounds cleared · 10 tokens credited`});else if(r.status!==401)updateHud({notice:d.error||'Reward pending account check'})}).catch(()=>{})
+    }
+  }
 }
+async function start(which = 'solo') {
+  runId=crypto.randomUUID();awarded=new Set()
+  if(which==='solo'){
+    sessionId=runId
+    const response=await fetch('/api/solo-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})})
+    if(!response.ok){const data=await response.json().catch(()=>({}));updateHud({notice:data.error||'Solo expedition unavailable'});return}
+    clearInterval(heartbeat);heartbeat=setInterval(()=>fetch('/api/solo-sessions/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})}).catch(()=>{}),30000)
+  } else {
+    const response=await fetch('/api/economy/entry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId})})
+    if(!response.ok){const data=await response.json().catch(()=>({}));updateHud({notice:data.error||'Sign in and keep 15 tokens available to enter'});return}
+  }
+  mode.value = which === 'solo' ? 'solo-playing' : 'versus-playing'; result.value = ''; leaderboard.value = []
+  world?.dispose(); world = new HydraWorld(canvas.value, { onUpdate:updateHud, onEnd:finishGame, onAudio:ensureMusic, brightness:brightness.value })
+  world.start(which); ensureMusic(); if(musicOn.value)music?.play().catch(()=>{})
+  if (which === 'versus') setTimeout(() => { if (mode.value==='versus-playing') { leaderboard.value=world?.standings() ?? []; mode.value='result'; result.value=tr('versusResult') } }, 600000)
+}
+function finishGame(data) { if(sessionId){fetch('/api/solo-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})}).catch(()=>{});sessionId='';clearInterval(heartbeat)} if (mode.value === 'versus-playing'&&!data.standings?.length)return; mode.value='result'; result.value=data.won?tr('win'):tr('lose'); leaderboard.value=data.standings||[] }
+function ensureMusic() { if (!music && audio) { music=new Audio('/Crown_of_the_Fallen_Titan.mp3'); music.loop=true; music.volume=volume.value } }
+function toggleMusic() { musicOn.value=!musicOn.value; ensureMusic(); if(musicOn.value) music?.play().catch(()=>{}); else music?.pause() }
+function changeVolume() { ensureMusic(); if(music)music.volume=volume.value }
+function pause() { if(mode.value==='solo-playing'||mode.value==='versus-playing'){ if(mode.value==='versus-playing')return; world?.pause(); mode.value='paused' } }
+function resume() { if(mode.value==='paused'){ mode.value='solo-playing'; world?.resume() } }
+function action(key) { if (key==='attack')world?.fire(); if(key==='jump')world?.jump(); if(key==='weapon')world?.nextWeapon(); }
+function applyBrightness() { world?.setBrightness(brightness.value); document.documentElement.style.setProperty('--scene-brightness',brightness.value) }
+function ensureAudioContext() { if(!audio)audio=new (window.AudioContext||window.webkitAudioContext)() }
+function fullscreen() { canvas.value?.requestPointerLock?.() }
+function loop(t) { raf=requestAnimationFrame(loop); if(t-last>100){ last=t; if(world){const s=world.snapshot();if(s)updateHud(s)} } }
+onMounted(()=>{ ensureAudioContext(); ensureMusic(); music.volume=volume.value; raf=requestAnimationFrame(loop); const keydown=e=>{ if(e.code==='Escape'||e.code==='KeyP'){pause();return} if(mode.value==='paused'&&e.code==='Space'){resume();return} if(mode.value.endsWith('playing')){ if(['Digit1','Digit2','Digit3'].includes(e.code))world?.setWeapon(+e.code.slice(-1)-1); if(e.code==='Space')world?.jump(); if(e.code==='KeyG')world?.summon() } }; window.addEventListener('keydown',keydown); window.addEventListener('pointerdown',ensureAudioContext,{once:true}); onBeforeUnmount(()=>window.removeEventListener('keydown',keydown)) })
+onBeforeUnmount(()=>{cancelAnimationFrame(raf);world?.dispose();music?.pause()})
 </script>
 
 <template>
-  <header>
-    <img alt="Vue logo" class="logo" src="@/assets/logo.svg" width="125" height="125" />
-
-    <div class="wrapper">
-      <HelloWorld msg="You did it!" />
-      <button class="green" @click="getName" aria-label="get name">
-        Name from API is: {{ name }}
-      </button>
-      <p>Edit <code>server/index.js</code> to change what the API gets</p>
-      <nav>
-        <RouterLink to="/">Home</RouterLink>
-        <RouterLink to="/about">About</RouterLink>
-      </nav>
-    </div>
-  </header>
-
-  <RouterView />
+  <main class="shell" :dir="lang==='ar'?'rtl':'ltr'">
+    <header class="topbar"><a class="brand" href="https://balagan.live"><img src="/hydra.svg" alt=""/><span>HYDRA—BIT</span></a><div class="top-actions"><span class="live-mark"><i></i> FIELD 07 · BASIN</span><a class="icon-button sign-in" href="/auth/start?next=%2F">BALAGAN SIGN IN ↗</a><button class="icon-button" @click="settingsOpen=!settingsOpen">☷ <span>{{tr('settings')}}</span></button></div></header>
+    <section class="hero"><div class="hero-copy"><p class="eyebrow">NORTH BASIN · RESCUE OPERATION</p><h1>{{tr('title')}}</h1><p class="subtitle">{{tr('subtitle')}}</p><p class="intro">{{tr('intro')}}</p><div class="actions"><button class="primary" @click="start('solo')">{{tr('solo')}}</button><button class="secondary" @click="start('versus')">{{tr('versus')}}</button></div><p class="economy">{{tr('practice')}}<br/>{{tr('soloCap')}}</p></div><div class="field-frame"><canvas ref="canvas" @click="fullscreen"></canvas><div class="frame-label">BASIN / 42° 18′ N</div><div class="round-stamp">{{String(hud.round).padStart(2,'0')}}<small>{{tr('round')}}</small></div></div></section>
+    <section class="playfield" v-if="mode==='solo-playing'||mode==='versus-playing'"><div class="hud-grid"><div><small>{{tr('hp')}}</small><b>{{hud.hp}}%</b><span class="meter"><i :style="{width:hud.hp+'%'}"></i></span></div><div><small>{{tr('round')}}</small><b>{{hud.round}}</b></div><div><small>{{tr('rescued')}}</small><b>{{hud.npc}}</b></div><div><small>{{tr('kills')}}</small><b>{{hud.kills}}</b></div><div><small>TIME</small><b>{{hud.time}}</b></div></div><p class="controls">{{tr('move')}}</p><div class="touch-controls"><button @click="action('attack')">✦</button><button @click="action('jump')">↟</button><button @click="action('weapon')">⇄</button></div><button v-if="mode==='solo-playing'" class="pause-fab" @click="pause">Ⅱ {{tr('pause')}}</button><div class="finish-row"><span>{{hud.notice}}</span><button @click="world?.summon()">{{tr('summon')}}</button></div></section>
+    <section class="modal-wrap" v-if="settingsOpen"><div class="modal"><button class="close" @click="settingsOpen=false">×</button><p class="eyebrow">FIELD SETTINGS</p><h2>{{tr('settings')}}</h2><label>{{tr('language')}}<select v-model="lang"><option v-for="(name,code) in localeNames" :key="code" :value="code">{{name}}</option></select></label><label>{{tr('sound')}} <output>{{Math.round(volume*100)}}%</output><input v-model.number="volume" type="range" min="0" max="1" step="0.01" @input="changeVolume"/></label><button class="toggle" @click="toggleMusic">♫ {{tr('music')}} · {{musicOn?tr('on'):tr('off')}}</button><label>{{tr('brightness')}} <output>{{Math.round(brightness*100)}}%</output><input v-model.number="brightness" type="range" min="0.65" max="1.25" step="0.01" @input="applyBrightness"/></label></div></section>
+    <section class="modal-wrap" v-if="mode==='paused'"><div class="modal pause-card"><p class="eyebrow">FIELD HOLD</p><h2>{{tr('pause')}}</h2><button class="primary" @click="resume">{{tr('resume')}}</button><button class="secondary" @click="mode='menu';world?.dispose()">{{tr('menu')}}</button></div></section>
+    <section class="modal-wrap" v-if="mode==='result'"><div class="modal pause-card"><p class="eyebrow">{{mode==='result'?tr('versusResult'):''}}</p><h2>{{result}}</h2><ol v-if="leaderboard.length"><li v-for="(row,i) in leaderboard" :key="i">{{i+1}}. {{row.name}} <b>{{row.score}}</b></li></ol><button class="primary" @click="start('solo')">{{tr('restart')}}</button><button class="secondary" @click="mode='menu'">{{tr('menu')}}</button></div></section>
+    <footer><span>HYDRA—BIT / NORTH BASIN DIVISION</span><span>SOLO 35 SIMULTANEOUS · VS MACHINE OPEN</span></footer>
+  </main>
 </template>
 
-<style scoped>
-header {
-  line-height: 1.5;
-  max-height: 100vh;
-}
-
-.logo {
-  display: block;
-  margin: 0 auto 2rem;
-}
-
-nav {
-  width: 100%;
-  font-size: 12px;
-  text-align: center;
-  margin-top: 2rem;
-}
-
-nav a.router-link-exact-active {
-  color: var(--color-text);
-}
-
-nav a.router-link-exact-active:hover {
-  background-color: transparent;
-}
-
-nav a {
-  display: inline-block;
-  padding: 0 1rem;
-  border-left: 1px solid var(--color-border);
-}
-
-nav a:first-of-type {
-  border: 0;
-}
-
-button {
-  background-color: hsla(160, 100%, 37%, 1);
-  color: var(--color-background);
-  border: 0;
-  padding: 0.5rem 1rem;
-  border-radius: 0.25rem;
-  cursor: pointer;
-  margin: 1rem 0 0.5rem 0;
-}
-
-@media (min-width: 1024px) {
-  header {
-    display: flex;
-    place-items: center;
-    padding-right: calc(var(--section-gap) / 2);
-  }
-
-  .logo {
-    margin: 0 2rem 0 0;
-  }
-
-  header .wrapper {
-    display: flex;
-    place-items: flex-start;
-    flex-wrap: wrap;
-  }
-
-  nav {
-    text-align: left;
-    margin-left: -1rem;
-    font-size: 1rem;
-
-    padding: 1rem 0;
-    margin-top: 1rem;
-  }
-}
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
+:root{font-family:Manrope,system-ui,sans-serif;color:#f2eee2;background:#090e10;--teal:#75d0b1;--rust:#de694d;--ink:#090e10;--paper:#e9e3d5;--scene-brightness:1}*{box-sizing:border-box}body{margin:0}.shell{min-height:100vh;background:radial-gradient(ellipse at 75% 38%,#20312d 0,#111a1a 30%,#090e10 75%);padding:0 4vw;filter:brightness(var(--scene-brightness));overflow:hidden}.topbar{height:74px;border-bottom:1px solid #53645c;display:flex;align-items:center;justify-content:space-between}.brand{display:flex;align-items:center;gap:12px;color:#f2eee2;text-decoration:none;font:800 19px 'Barlow Condensed';letter-spacing:.14em}.brand img{width:37px;height:37px;object-fit:contain}.top-actions{display:flex;align-items:center;gap:24px}.live-mark,.eyebrow,.frame-label,footer,.economy,.hud-grid small{font:500 10px 'DM Mono';letter-spacing:.13em}.live-mark{color:#9ba99e}.live-mark i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#75d0b1;margin-right:8px;box-shadow:0 0 12px #75d0b1}.icon-button,.secondary,.toggle{color:#e9e3d5;background:#16211f;border:1px solid #66776c;border-radius:3px;padding:11px 15px;cursor:pointer}.hero{max-width:1450px;margin:6vh auto 5vh;display:grid;grid-template-columns:minmax(300px,.8fr) minmax(520px,1.35fr);gap:4vw;align-items:center}.hero-copy{max-width:440px}.eyebrow{color:var(--teal);margin:0 0 18px}.hero h1{font:800 clamp(64px,9vw,126px)/.79 'Barlow Condensed';letter-spacing:-.04em;margin:0;color:#e9e3d5;max-width:6ch}.subtitle{font-size:clamp(16px,2vw,22px);color:var(--teal);font-weight:600;margin:24px 0 14px}.intro{color:#aab7ac;line-height:1.75;max-width:34ch;font-size:14px}.actions{display:flex;gap:10px;margin-top:30px;flex-wrap:wrap}.primary{background:var(--rust);border:1px solid #f59876;color:#180e0d;padding:13px 18px;border-radius:3px;font-weight:800;cursor:pointer}.economy{line-height:1.9;color:#7e9084;margin-top:24px}.field-frame{position:relative;min-height:520px;aspect-ratio:1.4;border:1px solid #465950;background:#0b1413;box-shadow:0 35px 100px #0009;overflow:hidden}.field-frame:after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,#09110e66,transparent 30%,transparent 80%,#09110e55)}canvas{display:block;width:100%;height:100%;filter:brightness(var(--scene-brightness))}.frame-label{position:absolute;left:18px;top:15px;color:#c5d0c3}.round-stamp{position:absolute;bottom:15px;right:20px;font:700 56px/.8 'Barlow Condensed';color:#f4ead1;text-shadow:0 2px 15px #000}.round-stamp small{display:block;font:10px 'DM Mono';letter-spacing:.15em;margin-top:8px}.playfield{max-width:1450px;margin:0 auto 50px;position:relative}.hud-grid{display:flex;justify-content:space-between;gap:14px;background:#0d1715e8;border:1px solid #43574c;padding:15px 20px}.hud-grid>div{display:grid;gap:4px;min-width:75px}.hud-grid small{color:#91a297}.hud-grid b{font:700 23px 'Barlow Condensed'}.meter{height:4px;width:110px;background:#402e2c}.meter i{height:100%;display:block;background:var(--rust)}.controls{font:11px 'DM Mono';color:#8e9b91}.finish-row{display:flex;gap:10px;justify-content:flex-end;align-items:center}.finish-row button,.pause-fab{background:#1b2c26;color:#e9e3d5;border:1px solid #67816e;padding:10px 14px;cursor:pointer}.pause-fab{position:absolute;right:0;top:-54px}.touch-controls{display:none}.modal-wrap{position:fixed;inset:0;background:#050909c9;display:grid;place-items:center;z-index:20;padding:20px}.modal{position:relative;width:min(440px,100%);background:#121d1a;border:1px solid #698074;padding:32px;box-shadow:0 24px 100px #000}.modal h2{font:700 37px 'Barlow Condensed';margin:0 0 20px}.modal label{display:grid;gap:9px;color:#aab7ac;margin:18px 0;font-size:13px}.modal select{background:#0b1311;color:#f2eee2;padding:11px;border:1px solid #52695d}.modal input{width:100%;accent-color:var(--rust)}.modal output{float:right}.toggle{width:100%;text-align:left}.close{position:absolute;right:14px;top:14px;background:transparent;color:#fff;border:0;font-size:26px;cursor:pointer}.pause-card button{margin-right:8px}.modal ol{padding-left:22px;color:#b8c5b9;line-height:2}.modal li b{float:right;color:var(--teal)}footer{max-width:1450px;margin:32px auto 0;border-top:1px solid #39483e;padding:18px 0 26px;color:#73837a;display:flex;justify-content:space-between;gap:12px}@media(max-width:850px){.hero{grid-template-columns:1fr;margin:36px auto}.hero-copy{max-width:unset}.hero h1{max-width:9ch}.field-frame{min-height:360px}.top-actions{gap:8px}.live-mark{display:none}}@media(max-width:580px){.shell{padding:0 16px}.topbar{height:62px}.brand{font-size:16px}.hero{margin:24px auto}.hero h1{font-size:68px}.field-frame{min-height:260px;aspect-ratio:1.05}.hud-grid{display:grid;grid-template-columns:repeat(3,1fr);padding:10px}.hud-grid b{font-size:19px}.meter{width:80px}.controls{font-size:9px}.touch-controls{display:flex;position:fixed;bottom:18px;right:14px;gap:6px;z-index:5}.touch-controls button{width:52px;height:52px;background:#192a24dd;color:white;border:1px solid #86a18b;border-radius:50%;font-size:20px}.finish-row{margin-bottom:80px}footer{font-size:8px}.icon-button span{display:none}}
 </style>

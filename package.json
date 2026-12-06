@@ -10,6 +10,7 @@
 		"deploy": "pnpm run build && wrangler deploy"
 	},
 	"dependencies": {
+		"three": "^0.187.0",
 		"vue": "^3.5.42",
 		"vue-router": "^5.3.1"
 	},
