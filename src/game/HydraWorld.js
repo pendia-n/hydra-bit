@@ -16,7 +16,7 @@ export class HydraWorld {
     this.makeLake();this.makeMountains();this.makeForest();this.makeCabin(-23,2,-23);this.makeCabin(31,1,-37);this.makeBonfire(-5,1,18)
     this.player=new THREE.Group();this.scene.add(this.player)
     for(let i=0;i<17;i++){const a=i*2.399,r=18+(i%6)*3;this.spawnNpc(Math.cos(a)*r,Math.sin(a)*r)}
-    this.spawnHydra(-10,1,-45);this.spawnLion(26,1,-25);this.spawnChimera(-32,1,-8);this.spawnCyclops(21,1,9);this.spawnGodzilla(38,1,-49);this.spawnGiant(-40,1,-38);this.spawnSphinx(2,1,-50);this.spawnDragon(-27,1,-42)
+    this.spawnHydra(-10,1,-45);this.spawnLion(26,1,-25);this.spawnChimera(-32,1,-8);this.spawnCyclops(21,1,9);this.spawnGodzilla(38,1,-49)
     this.makeDecorativeDetails()
   }
   height(x,z){return Math.sin(x*.031)*1.25+Math.cos(z*.027)*1.15+Math.sin((x+z)*.021)*1.1+Math.cos(Math.hypot(x,z)*.043)*.65}
@@ -56,7 +56,7 @@ export class HydraWorld {
   summon(){if(!this.summonReady||this.dead)return;this.summonReady=false;const g=new THREE.Group(),body=new THREE.Mesh(new THREE.SphereGeometry(1.2,18,14),mat('#87c5a9',.35,{emissive:'#1f8d72',emissiveIntensity:.6}));body.position.y=1.4;g.add(body);for(let i=0;i<2;i++){const wing=new THREE.Mesh(new THREE.PlaneGeometry(2.2,1.6),new THREE.MeshStandardMaterial({color:'#a8d7b4',side:THREE.DoubleSide,transparent:true,opacity:.8,emissive:'#5eaf90',emissiveIntensity:.5}));wing.position.set(i?1.2:-1.2,1.5,0);wing.rotation.y=i?-.4:.4;g.add(wing)}g.position.copy(this.player.position).add(new THREE.Vector3(3,0,-6));this.scene.add(g);this.myths.push({group:g,life:26});this.onUpdate({notice:'BASIN SPIRIT ANSWERS'})}
   jump(){if(this.dead)return;this.jumpVelocity=8}
   finishRound(){if(this.dead)return;this.round++;if(this.round>=100&&this.mode==='solo'){this.dead=true;this.onEnd({won:true,standings:[]});return}this.time=this.mode==='solo'?180:600;this.onUpdate({round:this.round,notice:`ROUND ${this.round} · RESCUE THE FIELD`});for(let i=0;i<5;i++){const a=Math.random()*Math.PI*2,r=34+Math.random()*26;this.spawnNpc(Math.cos(a)*r,Math.sin(a)*r)}if(this.round%3===0){const a=Math.random()*Math.PI*2;this.spawnRandomEnemy(Math.cos(a)*36,Math.sin(a)*36)}}
-  spawnRandomEnemy(x,z){const pick=[this.spawnHydra,this.spawnLion,this.spawnChimera,this.spawnCyclops,this.spawnGodzilla,this.spawnGiant,this.spawnSphinx,this.spawnDragon][Math.floor(Math.random()*8)];pick.call(this,x,1,z)}
+  spawnRandomEnemy(x,z){const pick=[this.spawnHydra,this.spawnLion,this.spawnChimera,this.spawnCyclops,this.spawnGodzilla][Math.floor(Math.random()*5)];pick.call(this,x,1,z)}
   standings(){return [{name:'FIELD PLAYER',score:this.kills*2+this.saved*3},{name:'NORTH WATCH',score:40+this.round*3},{name:'BASIN CREW',score:32+this.kills},{name:'RIDGE TEAM',score:28+this.saved}]}
   pause(){this.paused=true;this.clock.stop()}resume(){this.paused=false;this.last=performance.now();this.clock.start()}
   snapshot(){if(this.dead||this.paused)return null;return {hp:Math.round(this.hp),round:this.round,time:this.mode==='versus'?this.format(this.time):this.format(this.time),kills:this.kills,npc:`${this.saved} / ${this.npcs.length}`,ammo:this.ammo}}

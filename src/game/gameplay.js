@@ -90,6 +90,8 @@ export function installGameplay(World) {
     }
     for (const m of this.myths) this.scene.remove(m.group);
     this.myths = [];
+    for (const shot of this.shots || []) { this.scene.remove(shot.mesh); shot.mesh.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
+    this.shots = [];
     this.anim = this.anim.filter(
       (a) => a.mesh.parent && a.mesh.parent === this.scene,
     );
@@ -244,39 +246,28 @@ export function installGameplay(World) {
       this.attackFx("storm", pos);
       if (target) this.damageMonster(target, 140);
     } else {
-      const meshes = [];
-      this.monsters
-        .filter((m) => m.userData.alive)
-        .forEach((m) =>
-          m.traverse((o) => {
-            if (o.isMesh && o.parent !== m.userData.hpBar) meshes.push(o);
-          }),
-        );
-      const hit = new THREE.Raycaster(
-        this.camera.position,
-        dir,
-        0,
-        140,
-      ).intersectObjects(meshes, false)[0];
-      if (hit) {
-        let root = hit.object;
-        while (root.parent && !this.monsters.includes(root)) root = root.parent;
-        if (this.monsters.includes(root))
-          this.damageMonster(root, this.weapon === 1 ? 68 : 50);
+      const arrow = this.weapon === 1;
+      const projectile = new THREE.Group();
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(arrow ? .018 : .025, arrow ? .018 : .025, arrow ? 1 : .22, 8), material(arrow ? "#9b7144" : "#ffe19b"));
+      shaft.rotation.x = Math.PI / 2;
+      projectile.add(shaft);
+      if (arrow) {
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(.065, .18, 4), material("#bdcad0"));
+        tip.rotation.x = -Math.PI / 2; tip.position.z = -.57; projectile.add(tip);
+        for (const side of [-1, 1]) {
+          const feather = new THREE.Mesh(new THREE.BoxGeometry(.13, .012, .22), material("#e9dfc5"));
+          feather.position.set(side * .05, 0, .35); projectile.add(feather);
+        }
       }
-      const end =
-        hit?.point || this.camera.position.clone().addScaledVector(dir, 75);
-      this.lineFx(
-        this.camera.position.clone(),
-        end,
-        this.weapon === 1 ? "#e7d8ac" : "#ffd877",
-        0.13,
-      );
+      projectile.position.copy(this.camera.position).addScaledVector(dir, .8);
+      projectile.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
+      this.scene.add(projectile);
+      (this.shots ||= []).push({ mesh: projectile, velocity: dir.clone().multiplyScalar(arrow ? 62 : 75), gravity: arrow ? 8 : 0, damage: arrow ? 68 : 50, life: 2 });
     }
     this.report();
   };
   p.damageMonster = function (m, amount) {
-    if (!m.userData.alive) return;
+    if (!m.userData.alive || m.userData.ally) return;
     const u = m.userData;
     u.hp -=
       amount *
@@ -519,19 +510,17 @@ export function installGameplay(World) {
     this.killWindow = [];
     const methods = [this.spawnDragon, this.spawnSphinx, this.spawnGiant],
       index = Math.floor(Math.random() * 3);
-    methods[index].call(
+    const g = methods[index].call(
       this,
       this.player.position.x + 3,
       0,
       this.player.position.z - 5,
     );
-    const g = this.monsters.pop();
-    g.userData.hpBar.visible = false;
-    g.userData.ally = true;
     this.myths.push({
       group: g,
       kind: ["storm", "slap", "burn"][index],
-      life: 26,
+      life: 72,
+      target: null,
       cd: 0,
     });
     this.report({ notice: "Earned guardian summoned" });
@@ -690,7 +679,7 @@ export function installGameplay(World) {
         player = true;
       const pd = dist(m.position, this.player.position);
       let best = null,
-        bd = 28;
+        bd = Infinity;
       for (const n of this.npcs.filter((n) => n.userData.alive)) {
         const d = dist(n.position, m.position);
         if (d < bd) {
@@ -700,7 +689,7 @@ export function installGameplay(World) {
       }
       if (
         best &&
-        ((!u.aggro && pd > 22) || dist(best.position, center) > radius)
+        (!u.aggro || bd < pd || dist(best.position, center) > radius)
       ) {
         target = best;
         player = false;
@@ -759,19 +748,42 @@ export function installGameplay(World) {
       u.hpFill.scale.x = Math.max(0, u.hp / u.maxHp);
       u.hpBar.visible = dist(m.position, this.player.position) < 55;
     }
+    for (const shot of this.shots || []) {
+      shot.life -= dt;
+      const from = shot.mesh.position.clone();
+      shot.velocity.y -= shot.gravity * dt;
+      const step = shot.velocity.clone().multiplyScalar(dt);
+      const ray = new THREE.Raycaster(from, step.clone().normalize(), 0, step.length());
+      const meshes = [];
+      for (const enemy of this.monsters) if (enemy.userData.alive) enemy.traverse(o => { if (o.isMesh && o.parent !== enemy.userData.hpBar) meshes.push(o); });
+      const hit = ray.intersectObjects(meshes, false)[0];
+      if (hit) {
+        let root = hit.object;
+        while (root.parent && !this.monsters.includes(root)) root = root.parent;
+        if (this.monsters.includes(root)) this.damageMonster(root, shot.damage);
+        shot.life = 0;
+      }
+      shot.mesh.position.add(step);
+      shot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), shot.velocity.clone().normalize());
+      if (shot.life <= 0) { this.scene.remove(shot.mesh); shot.mesh.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
+    }
+    this.shots = (this.shots || []).filter(shot => shot.life > 0);
     for (const my of this.myths) {
       my.life -= dt;
       my.cd -= dt;
       const g = my.group;
-      let target = null,
-        bd = 80;
-      for (const m of this.monsters.filter((m) => m.userData.alive)) {
-        const d = dist(g.position, m.position);
-        if (d < bd) {
-          target = m;
-          bd = d;
+      if (my.life <= 0) { this.scene.remove(g); continue; }
+      if (!my.target?.userData.alive || !this.monsters.includes(my.target)) {
+        my.target = null;
+        let nearest = Infinity;
+        for (const monster of this.monsters) {
+          if (!monster.userData.alive || monster.userData.ally) continue;
+          const distance = dist(g.position, monster.position);
+          if (distance < nearest) { nearest = distance; my.target = monster; }
         }
       }
+      const target = my.target;
+      const bd = target ? dist(g.position, target.position) : Infinity;
       if (target) {
         const dx = target.position.x - g.position.x,
           dz = target.position.z - g.position.z;

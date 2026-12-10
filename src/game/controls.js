@@ -76,6 +76,14 @@ export function installControls(World) {
       g.add(m);
       return m;
     };
+    const skin = new T.MeshStandardMaterial({ color: "#be9270", roughness: .8 });
+    const sleeve = new T.MeshStandardMaterial({ color: "#354d50", roughness: .9 });
+    for (const side of [-1, 1]) {
+      mesh(this.viewWeapon, new T.CapsuleGeometry(.065, .26, 8, 16), sleeve, [side * .19, -.19, .23], [-.65, 0, side * -.3]);
+      const hand = mesh(this.viewWeapon, new T.SphereGeometry(.075, 16, 12), skin, [side * .12, -.07, .06]);
+      hand.scale.set(.8, 1.1, 1.25);
+      for (let finger = 0; finger < 4; finger++) mesh(this.viewWeapon, new T.CapsuleGeometry(.012, .055, 4, 8), skin, [side * .12 + (finger - 1.5) * .022, -.04, -.005], [Math.PI / 2, 0, 0]);
+    }
     for (let k = 0; k < 3; k++) {
       const g = new T.Group();
       this.weaponModels.push(g);

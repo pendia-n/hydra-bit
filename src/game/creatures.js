@@ -283,6 +283,12 @@ export function installCreatures(World) {
           spike.rotation.x = -0.5;
         }
     }
+    const helper = ["fire giant", "sphinx", "wingless Chinese dragon"].includes(kind);
+    if (helper) {
+      g.position.set(x, this.height(x, z), z);
+      g.userData = { kind, ally: true, role: "helper" };
+      this.scene.add(g);
+    } else {
     this.creature(
       g,
       x,
@@ -297,6 +303,8 @@ export function installCreatures(World) {
         "wingless Chinese dragon": 260,
       }[kind],
     );
+      g.userData.role = "enemy";
+    }
     Object.assign(g.userData, parts);
     return g;
   };
