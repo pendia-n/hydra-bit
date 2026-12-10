@@ -23,7 +23,7 @@ async function auth(request,env){
  return redirect(safePath(pending.next),[PENDING+'=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',SESSION+'='+data.token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age])
 }
 async function gameUser(request,env){const token=cookie(request,SESSION);if(!token)return null;const res=await env.BALAGAN.fetch(new Request(HUB+'/api/session',{headers:{'X-Balagan-Game':GAME,Authorization:'Bearer '+token}}));return res.ok?res.json():null}
-const wallet=(env,path,data)=>env.BALAGAN_WALLET.fetch(new Request('https://wallet.internal/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}))
+const wallet=(env,path,data)=>env.BALAGAN_WALLET.fetch(new Request('https://wallet.internal/'+path.replace(/^\/+/, ''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}))
 
 export class SoloSessionRegistry {
   constructor(state) {

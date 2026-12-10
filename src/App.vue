@@ -7,7 +7,7 @@ const mode = ref('menu'), settingsOpen = ref(false), lang = ref('en')
 const volume = ref(0.42), brightness = ref(1), musicOn = ref(true)
 const isMobile = ref(false), isFullscreen = ref(false), isPortrait = ref(false), portraitDismissed = ref(false)
 const hud = ref({ hp: 100, round: 1, time: '03:00', kills: 0, npc: '0 / 15', ammo: 24, notice: '' })
-const result = ref(''), leaderboard = ref([]), signedUser=ref(null)
+const result = ref(''), leaderboard = ref([]), signedUser=ref(null), starting=ref(false), startError=ref('')
 let world, audio, music, raf, last = 0, sessionId='', runId='', heartbeat, matchLoop, matchSeq=0, matchBusy=false, finishing=false, awarded=new Set()
 const localeNames = { en:'English', zh:'中文', ja:'日本語', el:'Ελληνικά', de:'Deutsch', fr:'Français', no:'Norsk', es:'Español', ar:'العربية' }
 const displayCopy = {
@@ -47,21 +47,25 @@ function updateHud(next) {
   }
 }
 async function start(which = 'solo') {
+  if(starting.value)return
+  starting.value=true;startError.value=''
+  try {
   if(isMobile.value&&!document.fullscreenElement) enterImmersive()
   runId=crypto.randomUUID();awarded=new Set();matchSeq=0;finishing=false
   if(which==='solo'){
     sessionId=runId
-    const response=await fetch('/api/solo-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})})
-    if(!response.ok){const data=await response.json().catch(()=>({}));updateHud({notice:data.error||'Solo expedition unavailable'});return}
+    const response=await fetch('/api/solo-sessions/start',{signal:AbortSignal.timeout(20000),method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})})
+    if(!response.ok){const data=await response.json().catch(()=>({}));startError.value=data.error||'Could not start the expedition. Please try again.';updateHud({notice:startError.value});return}
     clearInterval(heartbeat);heartbeat=setInterval(()=>fetch('/api/solo-sessions/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})}).catch(()=>{}),30000)
   } else {
-    const response=await fetch('/api/versus/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId})})
-    if(!response.ok){const data=await response.json().catch(()=>({}));updateHud({notice:data.error||'Sign in and keep 15 tokens available to enter'});return}
+    const response=await fetch('/api/versus/start',{signal:AbortSignal.timeout(20000),method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId})})
+    if(!response.ok){const data=await response.json().catch(()=>({}));startError.value=data.error||'Sign in and keep 15 tokens available to enter';updateHud({notice:startError.value});return}
   }
   mode.value = which === 'solo' ? 'solo-playing' : 'versus-playing'; result.value = ''; leaderboard.value = []
   world?.dispose(); world = new HydraWorld(canvas.value, { onUpdate:updateHud, onEnd:finishGame, onAudio:ensureMusic, brightness:brightness.value })
   world.start(which); ensureMusic(); if(musicOn.value)music?.play().catch(()=>{})
   if (which === 'versus') { clearInterval(matchLoop);matchLoop=setInterval(sendVersusInput,100) }
+  } catch(error) { startError.value=error.name==='TimeoutError'?'Starting took too long. Please try again.':'Could not start the game. Please try again.';mode.value='menu' } finally { starting.value=false }
 }
 async function sendVersusInput() {
   if(mode.value!=='versus-playing'||matchBusy||!world)return
@@ -110,7 +114,7 @@ onBeforeUnmount(()=>{cancelAnimationFrame(raf);clearInterval(matchLoop);clearInt
 <template>
   <main ref="shell" :class="{playing:mode.endsWith('playing')||mode==='paused'}" class="shell" :dir="lang==='ar'?'rtl':'ltr'">
     <header class="topbar"><a class="brand" href="https://balagan.live"><img src="/hydra.svg" alt=""/><span>HYDRA—BIT</span></a><div class="top-actions"><span class="live-mark"><i></i> FIELD 07 · BASIN</span><a class="icon-button sign-in" href="/auth/start?next=%2F">{{signedUser ? 'SIGNED IN · '+signedUser.username : 'BALAGAN SIGN IN ↗'}}</a><button class="icon-button" @click="toggleFullscreen">⛶ <span>{{screenText(isFullscreen?'exit':'fullscreen')}}</span></button><button class="icon-button" @click="settingsOpen=!settingsOpen">☷ <span>{{tr('settings')}}</span></button></div></header>
-    <section class="hero"><div class="hero-copy"><p class="eyebrow">NORTH BASIN · RESCUE OPERATION</p><h1>{{tr('title')}}</h1><p class="subtitle">{{tr('subtitle')}}</p><p class="intro">{{tr('intro')}}</p><div class="actions"><button class="primary" @click="start('solo')">{{tr('solo')}}</button><button class="secondary" @click="start('versus')">{{tr('versus')}}</button></div><p class="economy">{{tr('practice')}}<br/>{{tr('soloCap')}}<br/>{{tr('versusNotice')}}</p></div><div class="field-frame"><canvas ref="canvas" @click="fullscreen"></canvas><div class="frame-label">BASIN / 42° 18′ N</div><div class="round-stamp">{{String(hud.round).padStart(2,'0')}}<small>{{tr('round')}}</small></div></div></section>
+    <section class="hero"><div class="hero-copy"><p class="eyebrow">NORTH BASIN · RESCUE OPERATION</p><h1>{{tr('title')}}</h1><p class="subtitle">{{tr('subtitle')}}</p><p class="intro">{{tr('intro')}}</p><div class="actions"><button class="primary" @click="start('solo')" :disabled="starting">{{starting?'Starting…':tr('solo')}}</button><button class="secondary" @click="start('versus')" :disabled="starting">{{tr('versus')}}</button></div><p v-if="startError" role="alert" style="color:#ffb4a4">{{startError}}</p><p class="economy">{{tr('practice')}}<br/>{{tr('soloCap')}}<br/>{{tr('versusNotice')}}</p></div><div class="field-frame"><canvas ref="canvas" @click="fullscreen"></canvas><div class="frame-label">BASIN / 42° 18′ N</div><div class="round-stamp">{{String(hud.round).padStart(2,'0')}}<small>{{tr('round')}}</small></div></div></section>
     <section class="playfield" v-if="mode==='solo-playing'||mode==='versus-playing'"><div class="hud-grid"><div><small>{{tr('hp')}}</small><b>{{hud.hp}}%</b><span class="meter"><i :style="{width:hud.hp+'%'}"></i></span></div><div><small>{{tr('round')}}</small><b>{{hud.round}}</b></div><div><small>{{tr('rescued')}}</small><b>{{hud.npc}}</b></div><div><small>{{tr('kills')}}</small><b>{{hud.kills}}</b></div><div><small>TIME</small><b>{{hud.time}}</b></div></div><p class="controls">{{tr('move')}}</p><div class="touch-controls"><button @click="action('attack')">✦</button><button @click="action('jump')">↟</button><button @click="action('weapon')">⇄</button></div><button class="fullscreen-fab" @click="toggleFullscreen" :aria-label="screenText(isFullscreen?'exit':'fullscreen')">⛶ {{screenText(isFullscreen?'exit':'fullscreen')}}</button><button v-if="mode==='solo-playing'" class="pause-fab" @click="pause">Ⅱ {{tr('pause')}}</button><div class="weapon-controls"><button @click="world?.setWeapon(0)">1 · Rifle {{hud.ammoCounts?.[0]??0}}</button><button @click="world?.setWeapon(1)">2 · Bow {{hud.ammoCounts?.[1]??0}}</button><button @click="world?.setWeapon(2)">3 · Staff {{hud.ammoCounts?.[2]??0}}</button><button v-if="hud.nearNpc && hud.potions" @click="world?.gift('potion')">Give potion ({{hud.potions}})</button><button v-if="hud.nearNpc && hud.shields" @click="world?.gift('shield')">Give shield ({{hud.shields}})</button></div><div class="crosshair">+</div><div class="finish-row"><span>{{hud.notice}}</span><button v-if="hud.summonReady" @click="world?.summon()">{{tr('summon')}}</button></div></section>
     <section class="rotate-hint" v-if="isMobile&&isPortrait&&!portraitDismissed"><div><span class="rotate-icon">↻</span><p>{{screenText('rotate')}}</p><button class="primary" @click="enterImmersive">{{screenText('fullscreen')}}</button><button class="secondary" @click="portraitDismissed=true">{{screenText('continue')}}</button></div></section>
     <section class="modal-wrap" v-if="settingsOpen"><div class="modal"><button class="close" @click="settingsOpen=false">×</button><p class="eyebrow">FIELD SETTINGS</p><h2>{{tr('settings')}}</h2><label>{{tr('language')}}<select v-model="lang"><option v-for="(name,code) in localeNames" :key="code" :value="code">{{name}}</option></select></label><label>{{tr('sound')}} <output>{{Math.round(volume*100)}}%</output><input v-model.number="volume" type="range" min="0" max="1" step="0.01" @input="changeVolume"/></label><button class="toggle" @click="toggleMusic">♫ {{tr('music')}} · {{musicOn?tr('on'):tr('off')}}</button><label>{{tr('brightness')}} <output>{{Math.round(brightness*100)}}%</output><input v-model.number="brightness" type="range" min="0.65" max="1.25" step="0.01" @input="applyBrightness"/></label></div></section>
