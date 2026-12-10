@@ -1,3 +1,4 @@
+import {installCombatVisuals} from "./combat-visuals.js";
 import {installAuthoritativeVersus} from "./authoritative-versus.js";
 import {installReliableControls} from "./reliable-controls.js";
 import * as THREE from 'three'
@@ -82,3 +83,5 @@ installControls(HydraWorld)
 installReliableControls(HydraWorld)
 
 installAuthoritativeVersus(HydraWorld)
+
+installCombatVisuals(HydraWorld)

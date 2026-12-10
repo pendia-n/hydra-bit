@@ -27,3 +27,23 @@ export function hammerAngle(elapsed){
  if(elapsed<impactTime)return -2.35+(elapsed-.38)/(.52-.38)*3.2;
  return .85-(elapsed-impactTime)/(attackDuration-impactTime)*1.05;
 }
+export const bodyRadius={hydra:5.5,'three-headed lion':3.2,chimera:3.4,cyclops:2.6,Godzilla:4.3,storm:6,slap:3,burn:2.4};
+export function attackPlan(type,distance,targetRadius=.55){
+ const radius=bodyRadius[type]||3,contact=radius+targetRadius+.9;
+ if(type==='chimera')return {kind:'fire',stop:Math.max(contact,15),range:30,trigger:30,cooldown:2.8};
+ if(type==='Godzilla')return distance<12?{kind:'tail',stop:contact,range:12,trigger:contact+2,cooldown:2.8}:{kind:'beam',stop:26,range:65,trigger:65,cooldown:3.3};
+ return {kind:type==='cyclops'?'hammer':type==='hydra'?'bite':'claw',stop:contact,range:contact+2,trigger:contact+.4,cooldown:2.1};
+}
+export function attackEnvelope(elapsed){if(elapsed<.24||elapsed>1.1)return 0;return elapsed<.52?(elapsed-.24)/.28:Math.max(0,1-(elapsed-.52)/.58)}
+// Positions are mutable {x,z}; the same solver runs in solo and ranked authority.
+export function separateBodies(bodies){
+ for(let pass=0;pass<6;pass++)for(let i=0;i<bodies.length;i++)for(let j=i+1;j<bodies.length;j++){
+  const a=bodies[i],b=bodies[j],dx=b.position.x-a.position.x,dz=b.position.z-a.position.z,min=a.radius+b.radius+((a.large||b.large)? .9:.12),distanceSquared=dx*dx+dz*dz;
+  if(distanceSquared>=min*min)continue;const distance=Math.sqrt(distanceSquared);const nx=distance>1e-6?dx/distance:Math.cos((i+j)*2.399),nz=distance>1e-6?dz/distance:Math.sin((i+j)*2.399),depth=min-distance+.001,weight=(a.weight||1)+(b.weight||1);
+  a.position.x-=nx*depth*(a.weight||1)/weight;a.position.z-=nz*depth*(a.weight||1)/weight;
+  b.position.x+=nx*depth*(b.weight||1)/weight;b.position.z+=nz*depth*(b.weight||1)/weight;
+ }
+}
+export const shieldPower={copper:1,silver:2,gold:3};
+export function shieldTier(type){return type.endsWith('gold')?'gold':type.endsWith('silver')?'silver':'copper'}
+export function equipNextShield(queue,npc){if(!queue.length||npc.defense>=3)return null;const tier=queue.shift();npc.defense=Math.min(3,npc.defense+shieldPower[tier]);npc.shieldTier=tier;return tier}

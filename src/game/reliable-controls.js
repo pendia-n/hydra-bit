@@ -14,6 +14,8 @@ export function installReliableControls(World){
   if(action==='potion'&&this.mode!=='versus')this.gift('potion');
   if(action==='shield'&&this.mode!=='versus')this.gift('shield');
  };
+ const move=p.updatePlayer;
+ p.updatePlayer=function(dt){move.call(this,dt);for(const [key,weapon] of [['KeyI',0],['KeyK',1],['KeyJ',2]])if(this.keys.has(key)&&!this.paused){if(this.weapon!==weapon)this.setWeapon(weapon);this.fire();break}};
  p.start=function(mode){
   start.call(this,mode);this.autoRun=false;
   window.removeEventListener('keydown',this.keyDown);

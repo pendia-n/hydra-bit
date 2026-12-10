@@ -61,7 +61,7 @@ export function installCreatures(World) {
       ell(0.7, [1, 1.1, 0.85], [0, 5.3, 0.15]);
       for (const s of [-1, 1]) {
         ell(0.4, [1, 2.5, 1], [s * 0.65, 1.15, 0], dark);
-        ell(0.5, [1, 2.2, 1], [s * 1.45, 3.1, 0]);
+        const arm=ell(0.5, [1, 2.2, 1], [s * 1.45, 3.1, 0]);(parts.arms ||= []).push(arm);
         ell(0.42, [1, 0.7, 1], [s * 1.6, 1.9, 0.15]);
         ell(0.4, [1.2, 0.6, 1.7], [s * 0.65, 0.3, 0.2], dark);
       }
@@ -172,12 +172,12 @@ export function installCreatures(World) {
         0,
       ]);
       const claws = legs(reptile ? 0.85 : 0.95, reptile ? 1.25 : 0.9);
-      parts.claws = claws.slice(2);
+      parts.claws = claws.filter(c=>c.position.z>0);
       const head = new T.Group();
       head.position.set(0, reptile ? 5.4 : 3.1, reptile ? 0.5 : 1.7);
       g.add(head);
       ell(0.7, [1, 0.8, 1.2], [0, 0, 0], skin, head);
-      ell(0.4, [1, 0.4, 1.4], [0, -0.2, 0.65], horn, head);
+      const jaw=ell(0.4, [1, 0.4, 1.4], [0, -0.2, 0.65], horn, head);(parts.jaws ||= []).push(jaw);
       eyes(head, 0.15, 0.65, 0.12);
       for (const s of [-1, 1]) {
         const h = add(
