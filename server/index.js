@@ -145,6 +145,7 @@ export default {
   async fetch(request,env){
     const url=new URL(request.url)
     const authResponse=await auth(request,env);if(authResponse)return authResponse
+    if(url.pathname==='/api/me'&&request.method==='GET'){const user=await gameUser(request,env);return json({user:user?{id:user.id,username:user.username}:null})}
     if(url.pathname.startsWith('/api/solo-sessions/')){
       if(request.method!=='POST')return json({error:'method'},405)
       const action=url.pathname.split('/').at(-1)

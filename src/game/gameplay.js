@@ -1,0 +1,844 @@
+import * as THREE from "three";
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
+  dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const material = (color, extra = {}) =>
+  new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...extra });
+export function installGameplay(World) {
+  const p = World.prototype,
+    originalNpc = p.spawnNpc,
+    originalCreature = p.creature;
+  p.creature = function (g, x, z, type, hp) {
+    originalCreature.call(this, g, x, z, type, hp);
+    g.userData.hpBar = new THREE.Group();
+    const bg = new THREE.Mesh(
+        new THREE.PlaneGeometry(3, 0.16),
+        new THREE.MeshBasicMaterial({ color: "#331b1b", depthTest: false }),
+      ),
+      fill = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.9, 0.12),
+        new THREE.MeshBasicMaterial({ color: "#eb7661", depthTest: false }),
+      );
+    fill.position.z = 0.01;
+    g.userData.hpBar.add(bg, fill);
+    g.userData.hpBar.position.y = type === "hydra" ? 13 : 7;
+    g.add(g.userData.hpBar);
+    g.userData.hpFill = fill;
+    g.userData.speed =
+      {
+        hydra: 4,
+        "three-headed lion": 5.5,
+        chimera: 4.8,
+        cyclops: 3.7,
+        Godzilla: 3.3,
+      }[type] || 3.5;
+    g.userData.damage =
+      {
+        hydra: 17,
+        "three-headed lion": 12,
+        chimera: 15,
+        cyclops: 19,
+        Godzilla: 24,
+      }[type] || 16;
+    g.userData.cd = 2;
+    g.userData.attackMotion = 0;
+    if (type === "hydra") g.userData.heads = [...(this.hydraHeads || [])];
+    if (type === "three-headed lion") {
+      g.userData.claws = [];
+      for (const side of [-1, 1]) {
+        const paw = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.22, 0.6, 6, 12),
+          material("#b98a4f"),
+        );
+        paw.position.set(side * 0.8, 0.7, 1);
+        g.add(paw);
+        g.userData.claws.push(paw);
+      }
+    }
+    return g;
+  };
+  p.spawnNpc = function (x, z) {
+    originalNpc.call(this, x, z);
+    const n = this.npcs.at(-1);
+    Object.assign(n.userData, {
+      hp: 100,
+      defense: 0,
+      dir: Math.random() * 6.28,
+      outT: 0,
+    });
+    const hair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.215, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      material(["#3f2d25", "#a88653", "#5d3d2c"][this.npcs.length % 3]),
+    );
+    hair.position.y = 1.77;
+    n.add(hair);
+    if (this.npcs.length % 2) {
+      const skirt = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.2, 0.37, 0.45, 16),
+        material(
+          ["#536d6b", "#73534d", "#b27845", "#526b45"][this.npcs.length % 4],
+        ),
+      );
+      skirt.position.y = 0.6;
+      n.add(skirt);
+    }
+    return n;
+  };
+  p.clearActors = function () {
+    for (const list of [this.monsters, this.npcs, this.pickups]) {
+      for (const g of list) this.scene.remove(g);
+      list.length = 0;
+    }
+    for (const m of this.myths) this.scene.remove(m.group);
+    this.myths = [];
+    this.anim = this.anim.filter(
+      (a) => a.mesh.parent && a.mesh.parent === this.scene,
+    );
+    for (const q of this.projectiles) this.scene.remove(q.mesh);
+    this.projectiles = [];
+  };
+  p.start = function (mode) {
+    this.mode = mode;
+    this.round = 1;
+    this.dead = false;
+    this.paused = false;
+    this.killWindow = [];
+    this.carriedQuota = 0;
+    this.effects = [];
+    this.setupRound();
+    this.viewWeapon.visible = true;
+    this.last = performance.now();
+  };
+  p.setupRound = function () {
+    this.clearActors();
+    this.hp = 100;
+    this.player.position.set(0, 0, 20);
+    this.yaw = this.pitch = 0;
+    this.kills = 0;
+    this.npcDeaths = 0;
+    this.saved = 0;
+    this.time = this.mode === "versus" ? 600 : 180;
+    this.ammoCounts =
+      this.mode === "versus"
+        ? [30, 10, 2]
+        : [
+            22 + this.round,
+            6 + Math.floor(this.round / 2),
+            1 + Math.floor(this.round / 3),
+          ];
+    this.potions = 0;
+    this.shields = 1;
+    this.weapon = 0;
+    this.ammo = this.ammoCounts[0];
+    this.fireCd = 0;
+    this.iframes = 0;
+    this.zoneTime = 0;
+    this.outT = 0;
+    this.spawnTimer = 4;
+    this.summonsUsed = 0;
+    this.summonReady = !!this.carriedQuota;
+    this.carriedQuota = 0;
+    this.killWindow = [];
+    this.npcCount =
+      this.mode === "versus" ? 50 : 15 + Math.floor(Math.random() * 3);
+    this.npcDeathLimit =
+      this.mode === "versus"
+        ? 20
+        : Math.max(
+            3,
+            Math.ceil(
+              this.npcCount * Math.max(0.38, 0.95 - (this.round - 1) * 0.0055),
+            ),
+          );
+    for (let i = 0; i < this.npcCount; i++) {
+      const a = Math.random() * 6.28,
+        r = 10 + Math.random() * 60;
+      this.spawnNpc(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const count =
+      this.mode === "versus"
+        ? 14
+        : 6 + Math.min(6, Math.floor(this.round * 0.5));
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.399,
+        r = 55 + Math.random() * 35;
+      this.spawnRandomEnemy(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    for (const [type, count] of [
+      ["bandage", 9],
+      ["potion", 7],
+      ["bullets", 7],
+      ["arrows", 6],
+      ["shield_copper", 2],
+      ["shield_silver", 1],
+      ["shield_gold", 1],
+    ])
+      for (let i = 0; i < count; i++)
+        this.spawnPickup(
+          type,
+          (Math.random() - 0.5) * 95,
+          (Math.random() - 0.5) * 95,
+        );
+    this.setWeapon(0);
+    this.report({
+      notice: `ROUND ${this.round} · Protect ${this.npcCount} travellers`,
+    });
+  };
+  p.report = function (extra = {}) {
+    this.onUpdate({
+      hp: Math.round(this.hp),
+      round: this.round,
+      time: this.format(this.time),
+      kills: this.kills,
+      npc: `${this.npcs.filter((n) => n.userData.alive).length} alive · ${this.npcDeaths}/${this.npcDeathLimit} lost`,
+      npcDeaths: this.npcDeaths,
+      ammo: this.ammoCounts?.[this.weapon] ?? 0,
+      ammoCounts: this.ammoCounts ? [...this.ammoCounts] : [],
+      potions: this.potions,
+      shields: this.shields,
+      summonReady: !!this.summonReady,
+      nearNpc: !!this.nearNpc,
+      ...extra,
+    });
+  };
+  p.setWeapon = function (n) {
+    this.weapon = clamp(n, 0, 2);
+    this.ammo = this.ammoCounts?.[this.weapon] ?? 0;
+    this.weaponModels?.forEach((g, i) => (g.visible = i === n));
+    this.report({ notice: ["Rifle", "Bow", "Lightning staff"][n] });
+  };
+  p.fire = function () {
+    if (this.dead || this.paused || this.fireCd > 0) return;
+    if (!this.ammoCounts || this.ammoCounts[this.weapon] <= 0) {
+      this.report({ notice: "Collect ammunition from the field" });
+      return;
+    }
+    this.ammoCounts[this.weapon]--;
+    this.ammo = this.ammoCounts[this.weapon];
+    this.fireCd = [0.15, 0.28, 0.85][this.weapon];
+    this.recoil = 0.15;
+    if (this.mode === "versus")
+      this.pendingServerShots.push(crypto.randomUUID());
+    const dir = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+    this.scene.updateMatrixWorld(true);
+    if (this.weapon === 2) {
+      let target = null,
+        best = 6.5;
+      for (const m of this.monsters.filter((m) => m.userData.alive)) {
+        const v = m.position
+            .clone()
+            .add(new THREE.Vector3(0, 2, 0))
+            .sub(this.camera.position),
+          proj = v.dot(dir);
+        if (proj > 0 && proj < 55) {
+          const d = v.clone().addScaledVector(dir, -proj).length();
+          if (d < best) {
+            best = d;
+            target = m;
+          }
+        }
+      }
+      const pos = target
+        ? target.position.clone()
+        : this.camera.position.clone().addScaledVector(dir, 30);
+      this.attackFx("storm", pos);
+      if (target) this.damageMonster(target, 140);
+    } else {
+      const meshes = [];
+      this.monsters
+        .filter((m) => m.userData.alive)
+        .forEach((m) =>
+          m.traverse((o) => {
+            if (o.isMesh && o.parent !== m.userData.hpBar) meshes.push(o);
+          }),
+        );
+      const hit = new THREE.Raycaster(
+        this.camera.position,
+        dir,
+        0,
+        140,
+      ).intersectObjects(meshes, false)[0];
+      if (hit) {
+        let root = hit.object;
+        while (root.parent && !this.monsters.includes(root)) root = root.parent;
+        if (this.monsters.includes(root))
+          this.damageMonster(root, this.weapon === 1 ? 68 : 50);
+      }
+      const end =
+        hit?.point || this.camera.position.clone().addScaledVector(dir, 75);
+      this.lineFx(
+        this.camera.position.clone(),
+        end,
+        this.weapon === 1 ? "#e7d8ac" : "#ffd877",
+        0.13,
+      );
+    }
+    this.report();
+  };
+  p.damageMonster = function (m, amount) {
+    if (!m.userData.alive) return;
+    const u = m.userData;
+    u.hp -=
+      amount *
+      (1 - (u.type === "hydra" ? 0.25 : u.type === "Godzilla" ? 0.35 : 0.1));
+    u.aggro = true;
+    this.report({ notice: `${u.type} · ${Math.max(0, Math.ceil(u.hp))} HP` });
+    if (u.hp <= 0) {
+      u.alive = false;
+      this.scene.remove(m);
+      this.kills++;
+      const now = performance.now() / 1000;
+      this.killWindow.push(now);
+      this.killWindow = this.killWindow.filter((t) => now - t < 60);
+      if (
+        this.killWindow.length >= 7 &&
+        this.summonsUsed < (this.mode === "versus" ? 3 : 1)
+      )
+        this.summonReady = true;
+      if (this.kills % 5 === 0) this.ammoCounts[2]++;
+      this.report({ notice: `${u.type} defeated` });
+    }
+  };
+  p.spawnPickup = function (type, x, z) {
+    const g = new THREE.Group(),
+      gold = material("#c89f42", { metalness: 0.7 }),
+      wood = material("#765137"),
+      glass = material("#88d8df", {
+        transparent: true,
+        opacity: 0.75,
+        roughness: 0.2,
+      });
+    const add = (geo, mat, pos) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(...pos);
+      g.add(m);
+      return m;
+    };
+    if (type === "potion") {
+      add(new THREE.SphereGeometry(0.28, 18, 14), glass, [0, 0.36, 0]);
+      add(
+        new THREE.CylinderGeometry(0.13, 0.13, 0.22, 14),
+        glass,
+        [0, 0.64, 0],
+      );
+      add(new THREE.CylinderGeometry(0.15, 0.15, 0.1, 12), wood, [0, 0.78, 0]);
+      add(
+        new THREE.SphereGeometry(0.22, 14, 12),
+        material("#4968dd"),
+        [0, 0.3, 0],
+      );
+    } else if (type === "bandage") {
+      for (let i = 0; i < 5; i++) {
+        const leaf = add(
+          new THREE.SphereGeometry(0.16, 12, 8),
+          material(i % 2 ? "#4d9c4a" : "#83bf52"),
+          [Math.sin(i * 2.4) * 0.18, 0.2 + i * 0.11, 0],
+        );
+        leaf.scale.set(0.55, 1.8, 0.24);
+        leaf.rotation.z = i * 0.6;
+      }
+      add(new THREE.CylinderGeometry(0.025, 0.025, 0.65, 6), wood, [0, 0.3, 0]);
+    } else if (type === "arrows") {
+      for (let i = 0; i < 3; i++) {
+        add(new THREE.CylinderGeometry(0.018, 0.018, 0.95, 8), wood, [
+          (i - 1) * 0.12,
+          0.5,
+          0,
+        ]);
+        add(
+          new THREE.ConeGeometry(0.075, 0.2, 4),
+          material("#afb8b9", { metalness: 0.6 }),
+          [(i - 1) * 0.12, 1.05, 0],
+        );
+      }
+    } else if (type.startsWith("shield")) {
+      const color = type.endsWith("gold")
+        ? "#d7ad4c"
+        : type.endsWith("silver")
+          ? "#bdc9d1"
+          : "#b77746";
+      const shape = new THREE.Shape();
+      shape.moveTo(-0.35, 0.8);
+      shape.lineTo(0.35, 0.8);
+      shape.lineTo(0.29, 0.3);
+      shape.quadraticCurveTo(0, -0.02, -0.29, 0.3);
+      shape.closePath();
+      const m = add(
+        new THREE.ExtrudeGeometry(shape, {
+          depth: 0.07,
+          bevelEnabled: true,
+          bevelSize: 0.035,
+          bevelThickness: 0.03,
+          bevelSegments: 2,
+          steps: 1,
+        }),
+        material(color, { metalness: 0.75 }),
+        [0, 0, 0],
+      );
+      add(new THREE.SphereGeometry(0.1, 12, 8), gold, [0, 0.48, 0.12]);
+    } else {
+      for (let i = 0; i < 5; i++) {
+        add(new THREE.CylinderGeometry(0.045, 0.045, 0.36, 10), gold, [
+          (i - 2) * 0.12,
+          0.25,
+          0,
+        ]);
+        add(
+          new THREE.ConeGeometry(0.045, 0.12, 10),
+          material("#c1c6c6", { metalness: 0.7 }),
+          [(i - 2) * 0.12, 0.49, 0],
+        );
+      }
+    }
+    g.position.set(x, this.height(x, z) + 0.1, z);
+    g.userData = { type, alive: true };
+    g.traverse((m) => {
+      if (m.isMesh) m.castShadow = true;
+    });
+    this.scene.add(g);
+    this.pickups.push(g);
+  };
+  p.lineFx = function (from, to, color, life = 0.35) {
+    const mesh = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([from, to]),
+      new THREE.LineBasicMaterial({ color }),
+    );
+    this.scene.add(mesh);
+    this.effects.push({ mesh, life });
+  };
+  p.attackFx = function (type, pos, target) {
+    if (type === "storm") {
+      for (let i = 0; i < 12; i++) {
+        const ice = new THREE.Mesh(
+          new THREE.BoxGeometry(0.25, 0.45, 0.25),
+          material("#b5e6f4", { emissive: "#5cabc5", emissiveIntensity: 0.3 }),
+        );
+        ice.position
+          .copy(pos)
+          .add(
+            new THREE.Vector3(
+              (Math.random() - 0.5) * 6,
+              6 + Math.random() * 5,
+              (Math.random() - 0.5) * 6,
+            ),
+          );
+        this.scene.add(ice);
+        this.effects.push({
+          mesh: ice,
+          life: 1,
+          velocity: new THREE.Vector3(0, -10, 0),
+        });
+      }
+      this.lineFx(
+        pos.clone().add(new THREE.Vector3(0, 12, 0)),
+        pos,
+        "#c7eeff",
+        0.4,
+      );
+    } else if (type === "fire" || type === "burn") {
+      for (let i = 0; i < 10; i++) {
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.15 + Math.random() * 0.25, 10, 8),
+          new THREE.MeshBasicMaterial({
+            color: i % 2 ? "#ffa633" : "#f05325",
+            transparent: true,
+            opacity: 0.85,
+          }),
+        );
+        mesh.position
+          .copy(pos)
+          .add(
+            new THREE.Vector3(
+              (Math.random() - 0.5) * 2,
+              1 + Math.random() * 2,
+              (Math.random() - 0.5) * 2,
+            ),
+          );
+        this.scene.add(mesh);
+        const v = target
+          ? target.clone().sub(pos).normalize().multiplyScalar(15)
+          : new THREE.Vector3(0, 3, 0);
+        this.effects.push({ mesh, life: 0.65, velocity: v });
+      }
+    } else if (type === "beam") {
+      this.lineFx(
+        pos.clone().add(new THREE.Vector3(0, 4, 0)),
+        target.clone().add(new THREE.Vector3(0, 1, 0)),
+        "#71e6e2",
+        0.55,
+      );
+    } else {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(
+          type === "hammer" ? 2 : 1,
+          0.045,
+          6,
+          32,
+          Math.PI * 1.6,
+        ),
+        new THREE.MeshBasicMaterial({
+          color: type === "hammer" ? "#d9b786" : "#fff1c8",
+          transparent: true,
+          opacity: 0.8,
+        }),
+      );
+      ring.position
+        .copy(pos)
+        .add(new THREE.Vector3(0, type === "hammer" ? 0.2 : 1.5, 0));
+      ring.rotation.x = type === "hammer" ? Math.PI / 2 : 0;
+      this.scene.add(ring);
+      this.effects.push({ mesh: ring, life: 0.45 });
+    }
+  };
+  p.gift = function (kind) {
+    const n = this.nearNpc;
+    if (!n) return;
+    if (kind === "potion" && this.potions > 0) {
+      n.userData.hp = Math.min(100, n.userData.hp + 50);
+      this.potions--;
+    }
+    if (kind === "shield" && this.shields > 0) {
+      n.userData.defense = Math.min(3, n.userData.defense + 1);
+      this.shields--;
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.5, 0.035, 6, 24),
+        new THREE.MeshBasicMaterial({
+          color: ["#b77746", "#bdc9d1", "#d7ad4c"][n.userData.defense - 1],
+        }),
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.9;
+      n.add(ring);
+    }
+    this.report();
+  };
+  p.summon = function () {
+    if (!this.summonReady || this.dead) return;
+    this.summonReady = false;
+    this.summonsUsed++;
+    this.killWindow = [];
+    const methods = [this.spawnDragon, this.spawnSphinx, this.spawnGiant],
+      index = Math.floor(Math.random() * 3);
+    methods[index].call(
+      this,
+      this.player.position.x + 3,
+      0,
+      this.player.position.z - 5,
+    );
+    const g = this.monsters.pop();
+    g.userData.hpBar.visible = false;
+    g.userData.ally = true;
+    this.myths.push({
+      group: g,
+      kind: ["storm", "slap", "burn"][index],
+      life: 26,
+      cd: 0,
+    });
+    this.report({ notice: "Earned guardian summoned" });
+  };
+  p.finishRound = function () {
+    if (this.dead) return;
+    this.carriedQuota = this.summonReady && this.summonsUsed === 0 ? 1 : 0;
+    this.round++;
+    if (this.round > 100) {
+      this.endGame(true);
+      return;
+    }
+    this.setupRound();
+  };
+  p.endGame = function (won) {
+    if (this.dead) return;
+    this.dead = true;
+    this.onEnd({ won, standings: [] });
+  };
+  p.jump = function () {
+    if (!this.dead && !this.jumpVelocity && this.player.position.y <= 0.01)
+      this.jumpVelocity = 7.8;
+  };
+  p.updatePlayer = function (dt) {
+    let f =
+        (this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0) -
+        (this.keys.has("KeyS") || this.keys.has("ArrowDown") ? 1 : 0),
+      s =
+        (this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0) -
+        (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0);
+    if (this.touchMove) {
+      s += this.touchMove.x;
+      f += this.touchMove.y;
+    }
+    const norm = Math.max(1, Math.hypot(f, s)),
+      speed = this.inWater ? 4.5 : 8.2;
+    this.walk += dt * (f || s ? 8 : 1);
+    this.player.position.x = clamp(
+      this.player.position.x +
+        ((Math.cos(this.yaw) * s - Math.sin(this.yaw) * f) / norm) * speed * dt,
+      -170,
+      170,
+    );
+    this.player.position.z = clamp(
+      this.player.position.z +
+        ((-Math.cos(this.yaw) * f - Math.sin(this.yaw) * s) / norm) *
+          speed *
+          dt,
+      -170,
+      170,
+    );
+    if (this.jumpVelocity || this.player.position.y > 0) {
+      this.player.position.y += this.jumpVelocity * dt;
+      this.jumpVelocity -= 19 * dt;
+      if (this.player.position.y <= 0) {
+        this.player.position.y = 0;
+        this.jumpVelocity = 0;
+      }
+    }
+    this.inWater =
+      Math.hypot(this.player.position.x + 17, this.player.position.z + 31) < 21;
+    this.camera.position.set(
+      this.player.position.x,
+      this.height(this.player.position.x, this.player.position.z) +
+        2 +
+        this.player.position.y,
+      this.player.position.z,
+    );
+    this.camera.rotation.set(this.pitch, this.yaw, 0, "YXZ");
+    this.recoil = Math.max(0, this.recoil - dt * 0.8);
+    this.viewWeapon.position.z = -0.8 + this.recoil;
+    this.viewWeapon.position.y = -0.42 + Math.sin(this.walk) * 0.008;
+  };
+  p.updateActors = function (dt) {
+    this.fireCd = Math.max(0, this.fireCd - dt);
+    this.iframes = Math.max(0, this.iframes - dt);
+    this.zoneTime += dt;
+    const progress = 1 - this.time / (this.mode === "versus" ? 600 : 180),
+      radius =
+        (this.mode === "versus" ? 90 : 100) -
+        progress * (this.mode === "versus" ? 55 : 68),
+      center = {
+        x: Math.sin(this.zoneTime * 0.07) * 18 * progress,
+        z: Math.cos(this.zoneTime * 0.05) * 14 * progress,
+      };
+    if (dist(this.player.position, center) > radius) {
+      this.outT += dt;
+      if (this.outT >= 10) {
+        this.hp = Math.max(0, this.hp - 18);
+        this.outT = 0;
+        this.report({ notice: "Outside the safe area · return to the field" });
+      }
+    } else this.outT = 0;
+    for (const q of this.pickups)
+      if (q.userData.alive) {
+        q.rotation.y += dt * 0.5;
+        if (dist(q.position, this.player.position) < 1.8) {
+          q.userData.alive = false;
+          this.scene.remove(q);
+          const t = q.userData.type;
+          if (t === "bandage") this.hp = Math.min(100, this.hp + 30);
+          if (t === "potion") this.potions++;
+          if (t === "bullets") this.ammoCounts[0] += 8;
+          if (t === "arrows") this.ammoCounts[1] += 3;
+          if (t.startsWith("shield")) this.shields++;
+          this.report({ notice: `Collected ${t.replace("_", " ")}` });
+        }
+      }
+    this.nearNpc = null;
+    for (const n of this.npcs.filter((n) => n.userData.alive)) {
+      const u = n.userData;
+      let nearest = null,
+        nd = 18;
+      for (const m of this.monsters.filter((m) => m.userData.alive)) {
+        const d = dist(n.position, m.position);
+        if (d < nd) {
+          nearest = m;
+          nd = d;
+        }
+      }
+      let vx = Math.sin(u.dir),
+        vz = Math.cos(u.dir),
+        speed = 1.4;
+      if (dist(n.position, center) > radius) {
+        vx = center.x - n.position.x;
+        vz = center.z - n.position.z;
+        speed = 3.6;
+        u.outT += dt;
+        if (u.outT > 20) {
+          u.hp -= 5;
+          u.outT = 0;
+        }
+      } else if (nearest) {
+        vx = n.position.x - nearest.position.x;
+        vz = n.position.z - nearest.position.z;
+        speed = 4.2;
+      } else u.dir += (Math.random() - 0.5) * dt;
+      const l = Math.hypot(vx, vz) || 1;
+      n.position.x += (vx / l) * speed * dt;
+      n.position.z += (vz / l) * speed * dt;
+      n.position.y = this.height(n.position.x, n.position.z);
+      n.rotation.y = Math.atan2(vx, vz);
+      if (dist(n.position, this.player.position) < 3.4) this.nearNpc = n;
+      if (u.hp <= 0) this.killNpc(n);
+    }
+    for (const m of this.monsters.filter((m) => m.userData.alive)) {
+      const u = m.userData;
+      u.phase += dt;
+      u.cd -= dt;
+      u.attackMotion = Math.max(0, u.attackMotion - dt);
+      let target = this.player,
+        player = true;
+      const pd = dist(m.position, this.player.position);
+      let best = null,
+        bd = 28;
+      for (const n of this.npcs.filter((n) => n.userData.alive)) {
+        const d = dist(n.position, m.position);
+        if (d < bd) {
+          bd = d;
+          best = n;
+        }
+      }
+      if (
+        best &&
+        ((!u.aggro && pd > 22) || dist(best.position, center) > radius)
+      ) {
+        target = best;
+        player = false;
+      }
+      const dx = target.position.x - m.position.x,
+        dz = target.position.z - m.position.z,
+        d = Math.hypot(dx, dz) || 1;
+      if (d > (player ? 3.2 : 1.7)) {
+        const speed = u.speed * (0.78 + Math.min(0.4, this.round * 0.03));
+        m.position.x += (dx / d) * speed * dt;
+        m.position.z += (dz / d) * speed * dt;
+      }
+      m.position.y = this.height(m.position.x, m.position.z);
+      m.rotation.y = Math.atan2(dx, dz);
+      if (d < 5.5 && u.cd <= 0) {
+        u.cd = 2.1 + Math.random() * 0.9;
+        u.attackMotion = 0.65;
+        const type =
+          u.type === "chimera"
+            ? "fire"
+            : u.type === "cyclops"
+              ? "hammer"
+              : u.type === "Godzilla"
+                ? Math.random() < 0.55
+                  ? "beam"
+                  : "tail"
+                : "claw";
+        this.attackFx(type, m.position, target.position);
+        if (player && this.iframes === 0) {
+          this.hp = Math.max(
+            0,
+            this.hp - u.damage * (0.7 + Math.min(0.35, this.round * 0.025)),
+          );
+          this.iframes = 0.7;
+        } else if (!player) {
+          target.userData.hp -=
+            u.damage * 1.1 * (1 - 0.18 * target.userData.defense);
+          if (target.userData.hp <= 0) this.killNpc(target);
+        }
+      }
+      if (u.heads)
+        for (const h of u.heads) {
+          h.head.position.y = h.homeY + Math.sin(u.phase + h.phase) * 0.2;
+          h.head.position.z =
+            h.homeZ + Math.sin((u.attackMotion / 0.65) * Math.PI) * 1.3;
+        }
+      if (u.hammer) u.hammer.rotation.x = -0.2 - u.attackMotion * 3;
+      if (u.claws) for (const c of u.claws) c.rotation.x = -u.attackMotion * 3;
+      if (u.wings)
+        u.wings.forEach(
+          (w, i) =>
+            (w.rotation.z = (i ? 1 : -1) * (0.2 + Math.sin(u.phase * 3) * 0.2)),
+        );
+      if (u.tail) u.tail.rotation.y = Math.sin(u.attackMotion * 8) * 0.9;
+      u.hpBar.quaternion.copy(this.camera.quaternion);
+      u.hpFill.scale.x = Math.max(0, u.hp / u.maxHp);
+      u.hpBar.visible = dist(m.position, this.player.position) < 55;
+    }
+    for (const my of this.myths) {
+      my.life -= dt;
+      my.cd -= dt;
+      const g = my.group;
+      let target = null,
+        bd = 80;
+      for (const m of this.monsters.filter((m) => m.userData.alive)) {
+        const d = dist(g.position, m.position);
+        if (d < bd) {
+          target = m;
+          bd = d;
+        }
+      }
+      if (target) {
+        const dx = target.position.x - g.position.x,
+          dz = target.position.z - g.position.z;
+        g.rotation.y = Math.atan2(dx, dz);
+        if (bd > 3) {
+          g.position.x += (dx / bd) * 9.5 * dt;
+          g.position.z += (dz / bd) * 9.5 * dt;
+        }
+        g.position.y = this.height(g.position.x, g.position.z);
+        if (bd < 5.5 && my.cd <= 0) {
+          my.cd = 0.8;
+          this.attackFx(my.kind, target.position);
+          this.damageMonster(target, 45);
+          if (my.kind === "slap") g.rotation.x = -0.5;
+        }
+        g.rotation.x *= 0.95;
+      }
+      if (my.life <= 0) this.scene.remove(g);
+    }
+    this.myths = this.myths.filter((m) => m.life > 0);
+    for (const e of this.effects) {
+      e.life -= dt;
+      if (e.velocity) e.mesh.position.addScaledVector(e.velocity, dt);
+      if (e.mesh.material.transparent)
+        e.mesh.material.opacity = Math.max(0, e.life);
+      if (e.life <= 0) this.scene.remove(e.mesh);
+    }
+    this.effects = this.effects.filter((e) => e.life > 0);
+    this.spawnTimer -= dt;
+    if (this.spawnTimer <= 0) {
+      this.spawnTimer = 4.5 + Math.random() * 3;
+      if (
+        this.monsters.filter((m) => m.userData.alive).length <
+        (this.mode === "versus"
+          ? 16
+          : 7 + Math.min(6, Math.floor(this.round * 0.5)))
+      ) {
+        const a = Math.random() * 6.28,
+          r = radius * 0.55 + 25;
+        this.spawnRandomEnemy(
+          center.x + Math.cos(a) * r,
+          center.z + Math.sin(a) * r,
+        );
+      }
+    }
+    if (this.hp <= 0 || this.npcDeaths >= this.npcDeathLimit)
+      this.endGame(false);
+  };
+  p.killNpc = function (n) {
+    if (!n.userData.alive) return;
+    n.userData.alive = false;
+    this.scene.remove(n);
+    this.npcDeaths++;
+    this.report({ notice: "A traveller was lost" });
+  };
+  p.animate = function (now) {
+    this.raf = requestAnimationFrame(this.animate);
+    const dt = Math.min(0.05, Math.max(0, (now - (this.last || now)) / 1000));
+    this.last = now;
+    if (!this.paused && !this.dead) {
+      this.time -= dt;
+      if (this.time <= 0) {
+        if (this.mode === "versus") this.endGame(true);
+        else this.finishRound();
+      }
+      if (!this.dead) {
+        this.updatePlayer(dt);
+        this.updateActors(dt);
+        this.report();
+      }
+    }
+    this.renderer.render(this.scene, this.camera);
+  };
+}
