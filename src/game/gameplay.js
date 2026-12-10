@@ -556,6 +556,7 @@ export function installGameplay(World) {
       this.jumpVelocity = 7.8;
   };
   p.updatePlayer = function (dt) {
+    const oldX=this.player.position.x,oldZ=this.player.position.z;
     let f =
         (this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0) -
         (this.keys.has("KeyS") || this.keys.has("ArrowDown") ? 1 : 0),
@@ -583,6 +584,9 @@ export function installGameplay(World) {
       -170,
       170,
     );
+    const blocked=(x,z)=>Math.abs(x+23)<5&&Math.abs(z+23)<4||Math.abs(x-31)<5&&Math.abs(z+37)<4||(this.obstacles||[]).some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.5);
+    if(blocked(this.player.position.x,oldZ))this.player.position.x=oldX;
+    if(blocked(this.player.position.x,this.player.position.z))this.player.position.z=oldZ;
     if (this.jumpVelocity || this.player.position.y > 0) {
       this.player.position.y += this.jumpVelocity * dt;
       this.jumpVelocity -= 19 * dt;

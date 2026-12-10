@@ -2,6 +2,7 @@ import * as T from "three";
 export function installScenery(World) {
   const p = World.prototype;
   p.makeForest = function () {
+    this.obstacles = [];
     const trunkMat = new T.MeshStandardMaterial({
         color: "#594734",
         roughness: 1,
@@ -54,6 +55,7 @@ export function installScenery(World) {
           g.add(c);
         }
       }
+      this.obstacles.push({x,z,r:.55});
       this.scene.add(g);
     }
   };

@@ -57,6 +57,7 @@ export function installControls(World) {
     dispose.call(this);
   };
   p.makeViewWeapon = function () {
+    this.recoil = 0;
     this.viewWeapon = new T.Group();
     this.viewWeapon.position.set(0.42, -0.38, -0.75);
     this.camera.add(this.viewWeapon);
