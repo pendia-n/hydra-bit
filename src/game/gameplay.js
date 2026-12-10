@@ -1,3 +1,4 @@
+import {safeZone, monsterTarget, npcDirection, hammerAngle, attackDuration, impactTime} from "./combat-rules.mjs";
 import * as THREE from "three";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -83,13 +84,12 @@ export function installGameplay(World) {
     }
     return n;
   };
-  p.clearActors = function () {
+  p.clearActors = function (preserveMyths = false) {
     for (const list of [this.monsters, this.npcs, this.pickups]) {
       for (const g of list) this.scene.remove(g);
       list.length = 0;
     }
-    for (const m of this.myths) this.scene.remove(m.group);
-    this.myths = [];
+    if(!preserveMyths){for (const m of this.myths) this.scene.remove(m.group);this.myths = [];}
     for (const shot of this.shots || []) { this.scene.remove(shot.mesh); shot.mesh.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
     this.shots = [];
     this.anim = this.anim.filter(
@@ -99,6 +99,7 @@ export function installGameplay(World) {
     this.projectiles = [];
   };
   p.start = function (mode) {
+    this.clearActors();
     this.mode = mode;
     this.round = 1;
     this.dead = false;
@@ -111,7 +112,7 @@ export function installGameplay(World) {
     this.last = performance.now();
   };
   p.setupRound = function () {
-    this.clearActors();
+    this.clearActors(true);
     this.hp = 100;
     this.player.position.set(0, 0, 20);
     this.yaw = this.pitch = 0;
@@ -199,9 +200,12 @@ export function installGameplay(World) {
       shields: this.shields,
       summonReady: !!this.summonReady,
       nearNpc: !!this.nearNpc,
+      map: {player:{x:this.player.position.x,z:this.player.position.z,yaw:this.yaw},zone:this.zone,npcs:this.npcs.filter(n=>n.userData.alive).map(n=>({x:n.position.x,z:n.position.z,hp:n.userData.hp})),monsters:this.monsters.filter(m=>m.userData.alive).map(m=>({x:m.position.x,z:m.position.z}))},
+      autoRun:!!this.autoRun,
       ...extra,
     });
   };
+  p.snapshot = function(){return {hp:Math.round(this.hp),round:this.round,time:this.format(this.time),kills:this.kills};};
   p.setWeapon = function (n) {
     this.weapon = clamp(n, 0, 2);
     this.ammo = this.ammoCounts?.[this.weapon] ?? 0;
@@ -266,13 +270,13 @@ export function installGameplay(World) {
     }
     this.report();
   };
-  p.damageMonster = function (m, amount) {
+  p.damageMonster = function (m, amount, source = "player") {
     if (!m.userData.alive || m.userData.ally) return;
     const u = m.userData;
     u.hp -=
       amount *
       (1 - (u.type === "hydra" ? 0.25 : u.type === "Godzilla" ? 0.35 : 0.1));
-    u.aggro = true;
+    if(source === "player") { u.aggro = true; if(u.strike && !u.strike.player)u.strike=null; }
     this.report({ notice: `${u.type} · ${Math.max(0, Math.ceil(u.hp))} HP` });
     if (u.hp <= 0) {
       u.alive = false;
@@ -482,11 +486,12 @@ export function installGameplay(World) {
     }
   };
   p.gift = function (kind) {
-    const n = this.nearNpc;
-    if (!n) return;
+    const n = this.npcs.filter(n=>n.userData.alive && dist(n.position,this.player.position)<3.4 && (kind!=="potion"||n.userData.hp<100) && (kind!=="shield"||n.userData.defense<3)).sort((a,b)=>a.userData.hp-b.userData.hp)[0];
+    if (!n) { this.report({notice:"Move close to an injured traveller for a potion, or an unprotected traveller for a shield"}); return; }
     if (kind === "potion" && this.potions > 0) {
       n.userData.hp = Math.min(100, n.userData.hp + 50);
       this.potions--;
+      this.report({notice:`Traveller healed to ${Math.round(n.userData.hp)} HP`});
     }
     if (kind === "shield" && this.shields > 0) {
       n.userData.defense = Math.min(3, n.userData.defense + 1);
@@ -556,9 +561,13 @@ export function installGameplay(World) {
       s += this.touchMove.x;
       f += this.touchMove.y;
     }
+    if(this.autoRun && !f && !s)f=1;
     const norm = Math.max(1, Math.hypot(f, s)),
-      speed = this.inWater ? 4.5 : 8.2;
+      speed = this.burstTime>0?19:(this.inWater ? 4.5 : 8.2);
     this.walk += dt * (f || s ? 8 : 1);
+    this.moveCooldown=Math.max(0,(this.moveCooldown||0)-dt);
+    if(this.burstTime>0){this.burstTime-=dt;f=this.burstDirection;}
+
     this.player.position.x = clamp(
       this.player.position.x +
         ((Math.cos(this.yaw) * s - Math.sin(this.yaw) * f) / norm) * speed * dt,
@@ -602,14 +611,10 @@ export function installGameplay(World) {
     this.fireCd = Math.max(0, this.fireCd - dt);
     this.iframes = Math.max(0, this.iframes - dt);
     this.zoneTime += dt;
-    const progress = 1 - this.time / (this.mode === "versus" ? 600 : 180),
-      radius =
-        (this.mode === "versus" ? 90 : 100) -
-        progress * (this.mode === "versus" ? 55 : 68),
-      center = {
-        x: Math.sin(this.zoneTime * 0.07) * 18 * progress,
-        z: Math.cos(this.zoneTime * 0.05) * 14 * progress,
-      };
+    const zone = safeZone(this.time, this.mode, this.zoneTime);
+    const center = zone, radius = zone.radius;
+    this.zone = zone;
+    this.updateZoneVisual?.(zone);
     if (dist(this.player.position, center) > radius) {
       this.outT += dt;
       if (this.outT >= 10) {
@@ -645,23 +650,10 @@ export function installGameplay(World) {
           nd = d;
         }
       }
-      let vx = Math.sin(u.dir),
-        vz = Math.cos(u.dir),
-        speed = 1.4;
-      if (dist(n.position, center) > radius) {
-        vx = center.x - n.position.x;
-        vz = center.z - n.position.z;
-        speed = 3.6;
-        u.outT += dt;
-        if (u.outT > 20) {
-          u.hp -= 5;
-          u.outT = 0;
-        }
-      } else if (nearest) {
-        vx = n.position.x - nearest.position.x;
-        vz = n.position.z - nearest.position.z;
-        speed = 4.2;
-      } else u.dir += (Math.random() - 0.5) * dt;
+      const movement = npcDirection(n.position, zone, nearest?.position, u.dir);
+      let vx = movement.x, vz = movement.z, speed = movement.speed;
+      if(movement.outside){u.outT+=dt;if(u.outT>20){u.hp-=5;u.outT=0}}else u.outT=0;
+      if(!nearest)u.dir+=(Math.random()-.5)*dt;
       const l = Math.hypot(vx, vz) || 1;
       n.position.x += (vx / l) * speed * dt;
       n.position.z += (vz / l) * speed * dt;
@@ -675,60 +667,34 @@ export function installGameplay(World) {
       u.phase += dt;
       u.cd -= dt;
       u.attackMotion = Math.max(0, u.attackMotion - dt);
-      let target = this.player,
-        player = true;
-      const pd = dist(m.position, this.player.position);
-      let best = null,
-        bd = Infinity;
-      for (const n of this.npcs.filter((n) => n.userData.alive)) {
-        const d = dist(n.position, m.position);
-        if (d < bd) {
-          bd = d;
-          best = n;
-        }
-      }
-      if (
-        best &&
-        (!u.aggro || bd < pd || dist(best.position, center) > radius)
-      ) {
-        target = best;
-        player = false;
-      }
+      const target = monsterTarget(u.aggro, this.player, this.npcs, m.position);
+      if(!target)continue;
+      const player = target === this.player;
       const dx = target.position.x - m.position.x,
         dz = target.position.z - m.position.z,
         d = Math.hypot(dx, dz) || 1;
-      if (d > (player ? 3.2 : 1.7)) {
+      if (d > 2.4 && !u.strike) {
         const speed = u.speed * (0.78 + Math.min(0.4, this.round * 0.03));
         m.position.x += (dx / d) * speed * dt;
         m.position.z += (dz / d) * speed * dt;
       }
       m.position.y = this.height(m.position.x, m.position.z);
       m.rotation.y = Math.atan2(dx, dz);
-      if (d < 5.5 && u.cd <= 0) {
-        u.cd = 2.1 + Math.random() * 0.9;
-        u.attackMotion = 0.65;
-        const type =
-          u.type === "chimera"
-            ? "fire"
-            : u.type === "cyclops"
-              ? "hammer"
-              : u.type === "Godzilla"
-                ? Math.random() < 0.55
-                  ? "beam"
-                  : "tail"
-                : "claw";
-        this.attackFx(type, m.position, target.position);
-        if (player && this.iframes === 0) {
-          this.hp = Math.max(
-            0,
-            this.hp - u.damage * (0.7 + Math.min(0.35, this.round * 0.025)),
-          );
-          this.iframes = 0.7;
-        } else if (!player) {
-          target.userData.hp -=
-            u.damage * 1.1 * (1 - 0.18 * target.userData.defense);
-          if (target.userData.hp <= 0) this.killNpc(target);
+      if (d < 5.5 && u.cd <= 0 && !u.strike) {
+        u.cd=2.1;u.strike={elapsed:0,target,player,hit:false};
+      }
+      if(u.strike){
+        const a=u.strike;a.elapsed+=dt;u.attackMotion=Math.sin(Math.min(1,a.elapsed/attackDuration)*Math.PI)*.65;
+        if(!a.hit&&a.elapsed>=impactTime){
+          a.hit=true;
+          const type=u.type==="chimera"?"fire":u.type==="cyclops"?"hammer":u.type==="Godzilla"?(Math.random()<.55?"beam":"tail"):"claw";
+          this.attackFx(type,m.position,a.target.position);
+          if(dist(m.position,a.target.position)<6.5){
+            if(a.player&&this.iframes===0){this.hp=Math.max(0,this.hp-u.damage*(.7+Math.min(.35,this.round*.025)));this.iframes=.7}
+            else if(!a.player&&a.target.userData.alive){a.target.userData.hp-=u.damage*1.1*(1-.18*a.target.userData.defense);if(a.target.userData.hp<=0)this.killNpc(a.target)}
+          }
         }
+        if(a.elapsed>=attackDuration)u.strike=null;
       }
       if (u.heads)
         for (const h of u.heads) {
@@ -736,7 +702,7 @@ export function installGameplay(World) {
           h.head.position.z =
             h.homeZ + Math.sin((u.attackMotion / 0.65) * Math.PI) * 1.3;
         }
-      if (u.hammer) u.hammer.rotation.x = -0.2 - u.attackMotion * 3;
+      if (u.hammer) u.hammer.rotation.x = hammerAngle(u.strike?.elapsed ?? -1);
       if (u.claws) for (const c of u.claws) c.rotation.x = -u.attackMotion * 3;
       if (u.wings)
         u.wings.forEach(
@@ -796,7 +762,7 @@ export function installGameplay(World) {
         if (bd < 5.5 && my.cd <= 0) {
           my.cd = 0.8;
           this.attackFx(my.kind, target.position);
-          this.damageMonster(target, 45);
+          this.damageMonster(target, 45, "helper");
           if (my.kind === "slap") g.rotation.x = -0.5;
         }
         g.rotation.x *= 0.95;

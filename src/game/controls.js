@@ -89,12 +89,19 @@ export function installControls(World) {
       this.weaponModels.push(g);
       this.viewWeapon.add(g);
       g.visible = k === 0;
+      if(k===2){
+       for(const y of [-.25,-.1,.12,.3])mesh(g,new T.TorusGeometry(.035,.009,8,20),steel,[0,y,0],[Math.PI/2,0,0]);
+       for(const side of [-1,1]){const prong=mesh(g,new T.ConeGeometry(.035,.2,12),steel,[side*.07,.45,0]);prong.rotation.z=side*-.3;}
+       const halo=mesh(g,new T.TorusGeometry(.11,.012,8,32),new T.MeshStandardMaterial({color:'#a9eaff',emissive:'#4383bb',emissiveIntensity:1}),[0,.54,0]);halo.rotation.y=.35;
+      }
+
       if (k === 0) {
         mesh(
           g,
-          new T.BoxGeometry(0.11, 0.12, 0.32, 2, 2, 3),
+          new T.CapsuleGeometry(0.058, 0.24, 6, 12),
           steel,
           [0, 0, -0.17],
+          [Math.PI / 2, 0, 0],
         );
         mesh(
           g,
@@ -137,13 +144,17 @@ export function installControls(World) {
             0.075,
             -0.23 - i * 0.027,
           ]);
+        mesh(g,new T.CylinderGeometry(.035,.035,.28,16),steel,[0,.15,-.28],[Math.PI/2,0,0]);
+        mesh(g,new T.CircleGeometry(.028,16),new T.MeshStandardMaterial({color:'#76b8b2',metalness:.7,roughness:.1}),[0,.15,-.425],[0,Math.PI,0]);
+        mesh(g,new T.CylinderGeometry(.037,.045,.24,16),wood,[0,-.02,-.46],[Math.PI/2,0,0]);
+        mesh(g,new T.TorusGeometry(.026,.006,8,16),steel,[0,.025,-.855]);
       } else if (k === 1) {
         const points = Array.from({ length: 21 }, (_, i) => {
             const a = -Math.PI * 0.48 + (i / 20) * Math.PI * 0.96;
             return new T.Vector3(
-              Math.cos(a) * 0.18 - 0.18,
+              0,
               Math.sin(a) * 0.54,
-              -0.27,
+              Math.cos(a) * 0.18 - 0.45,
             );
           }),
           curve = new T.CatmullRomCurve3(points);
