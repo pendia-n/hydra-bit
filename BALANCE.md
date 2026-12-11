@@ -25,3 +25,10 @@ The three allies are shown as dragon (blue wingless Chinese dragon; ice rain and
 Solo spends quota only after model construction succeeds. Ranked commands remain pending until authority acknowledges them; a summon received just before quota becomes ready is deferred rather than discarded. Ranked helper positions, lifetimes and strike events follow the authoritative state.
 
 Auto-run has a dedicated visible toggle in desktop and touch layouts plus Z. The terrain is 720 by 720 world units and the initial safe radius is 240, shrinking to 32 in solo / 35 in ranked. Outer ground is shaded as storm territory as the boundary contracts. Heartbeat retries retain the original session ID and provide reconnect feedback; transient network closures can still occur outside the application.
+
+## Revised combat ranges and helper damage
+Authoritative world-unit ranges: gun 23, arrow 12, magic 81; dinosaur tail 10, dinosaur beam 45, Hydra bite 15, chimera fire 10, lion claws 5, cyclops hammer 11. Body-surface offsets remain part of monster reach. A queued or splash attack cannot damage an out-of-range victim at impact. Player projectile travel includes the muzzle offset.
+
+Raw per-helper attacks now interpolate independently from round 1 to 100: daemon 190–730, giant 240–960, dragon 700–1,240. Monster armour still applies. These replace the old common 45–450 value.
+
+Helpers have no shooting-distance cap. They pursue their locked monster to body contact, attack until it dies, then pursue the next monster. Catch-up speed is at least 14 units/second or the monster speed plus 7. Physical contact is required at impact; 72 active seconds is unchanged.

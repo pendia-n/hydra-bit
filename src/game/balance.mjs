@@ -1,6 +1,7 @@
 // Design ranges use a fixed 10 reference pixels per world metre, independent of viewport.
 export const RANGE_SCALE=10;
-export const ranges=Object.freeze({gun:500/RANGE_SCALE,arrow:230/RANGE_SCALE,magic:950/RANGE_SCALE,tail:200/RANGE_SCALE,beam:950/RANGE_SCALE,bite:260/RANGE_SCALE,fire:200/RANGE_SCALE,claw:40/RANGE_SCALE,hammer:120/RANGE_SCALE});
+// Combat ranges are authoritative world-unit distances.
+export const ranges=Object.freeze({gun:23,arrow:12,magic:81,tail:10,beam:45,bite:15,fire:10,claw:5,hammer:11});
 export const progress=round=>Math.max(0,Math.min(1,((Number(round)||1)-1)/99));
 export const lerpStat=(a,b,round)=>a+(b-a)*progress(round);
 const profiles={Godzilla:[700,7000,80,800,3.3],hydra:[440,4400,100,1000,4],cyclops:[300,3000,50,500,3.7],chimera:[210,2100,35,350,4.8],'three-headed lion':[130,1300,15,150,5.5]};
@@ -13,3 +14,8 @@ export const shieldCharges={gold:25,silver:19,copper:12};
 export function shieldAbsorption(tier,round){return lerpStat(...({gold:[100,1000],silver:[50,500],copper:[20,200]}[tier]||[0,0]),round)}
 export function shieldedDamage(npc,attack,round){if(!npc.shieldTier||!(npc.shieldHits>0))return attack;const damage=Math.max(0,attack-shieldAbsorption(npc.shieldTier,round));if(--npc.shieldHits===0){npc.shieldTier=null;npc.defense=0}return damage}
 export function attackDistance(type,kind,targetRadius=.55){return (type==='hydra'?5.5:type==='Godzilla'?4.3:type==='cyclops'?2.6:type==='chimera'?3.4:3.2)+targetRadius+ranges[kind]}
+
+const helperAttacks={slap:[190,730],burn:[240,960],storm:[700,1240]};
+export function helperDamage(kind,round){const values=helperAttacks[kind];return values?lerpStat(values[0],values[1],round):0}
+// All delayed strikes must recheck the victim at impact; radii are optional surface offsets.
+export function withinRange(origin,target,range,sourceRadius=0,targetRadius=0){if(!origin||!target||!Number.isFinite(range)||range<0)return false;const distance=Math.hypot(target.x-origin.x,target.z-origin.z);return Number.isFinite(distance)&&distance-sourceRadius-targetRadius<=range+1e-8}

@@ -2,7 +2,7 @@
 
 Gameplay, economy, visual direction, architecture and maintenance reference.
 
-**Source snapshot:** 11 December 2026, following gameplay commit `968d36e`.
+**Source snapshot:** 11 December 2026, following the weapon/monster range and per-helper damage update.
 **Live game:** <https://hydra-bit.balagan.live/>
 **Hub:** <https://balagan.live/>
 **Earning guide:** <https://balagan.live/earn>
@@ -181,12 +181,12 @@ The dinosaur is an original winged reptilian creature; the legacy internal key i
 
 | Hostile attack | Raw damage: round 1 → 100 | Maximum design range |
 | --- | --- | --- |
-| Dinosaur tail | 110 → 1,000 | 200 reference px / 20 units |
-| Dinosaur beam | 230 → 2,300 | 950 reference px / 95 units |
-| Hydra bite | 110 → 1,000 | 260 reference px / 26 units |
-| Cyclops hammer | 80 → 800 | 120 reference px / 12 units |
-| Chimera fire | 60 → 600 | 200 reference px / 20 units |
-| Lion claws | 30 → 300 | 40 reference px / 4 units |
+| Dinosaur tail | 110 → 1,000 | 100 reference px / 10 units |
+| Dinosaur beam | 230 → 2,300 | 450 reference px / 45 units |
+| Hydra bite | 110 → 1,000 | 150 reference px / 15 units |
+| Cyclops hammer | 80 → 800 | 110 reference px / 11 units |
+| Chimera fire | 60 → 600 | 100 reference px / 10 units |
+| Lion claws | 30 → 300 | 50 reference px / 5 units |
 
 Melee creatures approach physical striking distance before initiating their animation; these ranges are ceilings, not mandatory attack-start distances. Fire and beam attacks can start at range. Common hostile attacks use a 1.1-second animation with impact at 0.52 seconds; fire also has a delayed hit. Player hit invulnerability lasts approximately 0.7 seconds after a successful hostile hit.
 
@@ -194,17 +194,17 @@ Solo initially spawns `6 + min(6, floor(round * 0.5))` enemies. Further spawns a
 
 ### Range convention
 
-**10 reference pixels = 1 world unit.** These are fixed design values, not the current screen's physical pixels. Zoom, device resolution and camera perspective must not change combat range.
+**World units are authoritative.** The legacy illustration conversion is 10 reference pixels = 1 world unit; reference pixels are not the current screen's physical pixels. Zoom, device resolution and camera perspective must not change combat range.
 
-Monster range checks account for the attacker's body radius and the target's radius. Gun and arrow projectiles stop after their permitted travel distance. Magic checks its target range before applying damage. The ranked server uses the same range constants, with a simpler horizontal targeting model.
+Monster range checks account for the attacker's body radius and the target's radius. Gun and arrow projectiles stop after their permitted travel distance, including their muzzle offset. Magic checks radial target distance before applying damage. Delayed fire, helper strikes and each secondary NPC splash victim also recheck reach at impact; being in range at windup does not guarantee damage after escaping. The ranked server uses the same range constants, with a simpler horizontal targeting model.
 
 ### Player weapons
 
 | Weapon | Raw damage: round 1 → 100 | Range | Fire cooldown |
 | --- | --- | --- | --- |
-| Gun | 160 → 700 | 500 reference px / 50 units | 0.15 seconds |
-| Arrow | 100 → 380 | 230 reference px / 23 units | 0.28 seconds |
-| Magic | 210 → 670 | 950 reference px / 95 units | 0.85 seconds |
+| Gun | 160 → 700 | 230 reference px / 23 units | 0.15 seconds |
+| Arrow | 100 → 380 | 120 reference px / 12 units | 0.28 seconds |
+| Magic | 210 → 670 | 810 reference px / 81 units | 0.85 seconds |
 
 Gun and bow use distinct projectile visuals; arrows have an arc. Magic uses an aimed target and storm effects. The current implementation does not add a separate bow armour-penetration bonus or magic multi-target damage mechanic merely because those were discussed as possible designs.
 
@@ -271,9 +271,10 @@ Earn summon availability by achieving seven monster kills within a rolling 60-se
 
 - Lifetime is **72 active simulation seconds**.
 - A helper selects the nearest living hostile creature, retains it until it dies, then chooses the next nearest living hostile.
-- It moves at 9.5 units/second and attempts attacks on a 1.2-second cooldown. Impact is delayed to match the visible strike.
-- Base helper damage scales from 45 to 450 across the level profile, then passes through monster armour reduction.
-- Dragon fights at range; daemon and giant approach body contact.
+- It catches up at at least 14 units/second, or the target species’ current speed plus 7 when faster, and attempts attacks on a 1.2-second cooldown. Impact is delayed to match the visible strike.
+- Raw attack damage interpolates linearly over rounds 1–100, then passes through monster armour reduction: **daemon 190 → 730**, **giant 240 → 960**, **dragon 700 → 1,240**. HVM uses its selected solo difficulty profile.
+- Queued helper strikes require an active helper in physical body contact at impact; this is not a shooting-distance cap. If contact breaks, pursuit continues against the same target, steering around other creature bodies instead of getting stuck pushing a blocker. Expired helpers cause no damage. These values replace the earlier shared 45 → 450 helper attack.
+- All three helpers have no shooting cap. They speed up toward their locked target, approach physical body contact, attack until it dies, then pursue the next nearest living monster. Dragon uses ice and wind at close contact too.
 - Active helpers preserve remaining lifetime across solo round transitions.
 - An unused solo quota carries into the adjacent next round under the current carry rule. It is not a permanent account inventory or an accumulating stack of summons.
 - Solo consumes quota only after model construction returns a valid object. A construction failure retains quota for retry.
@@ -413,7 +414,7 @@ pnpm run build
 | `tests/helper-models.test.mjs` | Helper roles/models/poses, large arena and heartbeat transport recovery |
 | `tests/summon-reliability.test.mjs` | Retained quota after construction failure and deferred ranked summon acknowledgement |
 
-The last gameplay update passed 31 focused tests, built successfully, and had helper silhouettes/attack poses visually inspected. The deployed public bundle was checked. This is not a completed real-account test of every six-hour solo run, all mobile browsers or every paid HVM payout.
+Gameplay checks include strict range boundaries, escaped delayed-hit targets, individual helper damage, shields, rescue behaviour and session/reward handling. Helper silhouettes and attack poses have also been visually inspected. The deployed public bundle was checked. This is not a completed real-account test of every six-hour solo run, all mobile browsers or every paid HVM payout.
 
 For deployment using the already-authorized global Wrangler installation:
 

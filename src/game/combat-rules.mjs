@@ -57,3 +57,17 @@ export function separateBodies(bodies){
 export const shieldPower={copper:1,silver:2,gold:3};
 export function shieldTier(type){return type.endsWith('gold')?'gold':type.endsWith('silver')?'silver':'copper'}
 export function equipNextShield(queue,npc){if(!queue.length||npc.shieldHits>0)return null;const tier=queue.shift();npc.defense=shieldPower[tier];npc.shieldTier=tier;npc.shieldHits=shieldCharges[tier];return tier}
+
+// Helpers pursue their target to physical contact; they have no shooting cap.
+export function helperContact(kind,type){return (bodyRadius[kind]||3)+(bodyRadius[type]||3)+.9}
+export function helperPursuitSpeed(speed=0){return Math.max(14,(speed||0)+7)}
+export function helperCanStrike(helper,target){return Math.hypot(helper.position.x-target.position.x,helper.position.z-target.position.z)<=helperContact(helper.kind,target.type)+1.05}
+
+export function helperPursuitStep(position,target,kind,targetType,targetSpeed,blockers,dt){
+ const dx=target.x-position.x,dz=target.z-position.z,distance=Math.hypot(dx,dz),stop=helperContact(kind,targetType);if(distance<=stop)return {x:0,z:0};
+ const nx=dx/distance,nz=dz/distance,px=-nz,pz=nx;let steer=0;
+ for(const body of blockers){const bx=body.position.x-position.x,bz=body.position.z-position.z,along=bx*nx+bz*nz,across=bx*px+bz*pz,clearance=(bodyRadius[kind]||3)+body.radius+1.2;
+  if(along>-.5&&along<clearance+8&&Math.abs(across)<clearance+1)steer+=(across>0?-1:1)*(1.5+2*(1-Math.max(0,along)/(clearance+8)));
+ }
+ steer=Math.max(-3,Math.min(3,steer));const x=nx+px*steer,z=nz+pz*steer,norm=Math.hypot(x,z),step=Math.min(helperPursuitSpeed(targetSpeed)*dt,distance-stop);return {x:x/norm*step,z:z/norm*step};
+}

@@ -1,7 +1,7 @@
 import {helperNames} from './helper-models.js';
 import {supplyTypes,supplyAmount,supplyPosition} from './supplies.mjs';
-import {roundStats,monsterStats,ranges,attackDamage,armoredDamage,shieldedDamage,progress} from './balance.mjs';
-import {safeZone, monsterTarget, npcDirection, hammerAngle, attackDuration, impactTime, attackPlan, bodyRadius, shieldTier, equipNextShield} from "./combat-rules.mjs";
+import {roundStats,monsterStats,ranges,attackDamage,armoredDamage,shieldedDamage,progress,helperDamage,withinRange} from './balance.mjs';
+import {safeZone, monsterTarget, npcDirection, hammerAngle, attackDuration, impactTime, attackPlan, bodyRadius, shieldTier, equipNextShield,helperContact,helperPursuitSpeed,helperCanStrike,helperPursuitStep} from "./combat-rules.mjs";
 import * as THREE from "three";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -223,7 +223,7 @@ export function installGameplay(World) {
             .add(new THREE.Vector3(0, 2, 0))
             .sub(this.camera.position),
           proj = v.dot(dir);
-        if (proj > 0 && proj <= ranges.magic+(bodyRadius[m.userData.type]||3)) {
+        if (proj > 0 && withinRange(this.camera.position,m.position,ranges.magic,0,bodyRadius[m.userData.type]||3)) {
           const d = v.clone().addScaledVector(dir, -proj).length();
           if (d < best) {
             best = d;
@@ -253,7 +253,7 @@ export function installGameplay(World) {
       projectile.position.copy(this.camera.position).addScaledVector(dir, .8);
       projectile.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
       this.scene.add(projectile);
-      (this.shots ||= []).push({ mesh: projectile, velocity: dir.clone().multiplyScalar(arrow ? 62 : 75), gravity: arrow ? 8 : 0, damage: this.balance.weaponDamage[this.weapon], remaining:arrow?ranges.arrow:ranges.gun, life: 10 });
+      (this.shots ||= []).push({ mesh: projectile, velocity: dir.clone().multiplyScalar(arrow ? 62 : 75), gravity: arrow ? 8 : 0, damage: this.balance.weaponDamage[this.weapon], origin:this.camera.position.clone(),range:arrow?ranges.arrow:ranges.gun,remaining:(arrow?ranges.arrow:ranges.gun)-.8, life: 10 });
     }
     this.report();
   };
@@ -654,9 +654,9 @@ export function installGameplay(World) {
           const type=a.kind || plan.kind;
           this.attackFx(type,m.position,a.target.position);
           if(dist(m.position,a.target.position)<=(a.range||plan.range)){
-            if(type==='fire') (this.enemyHits ||= []).push({target:a.target,player:a.player,point:a.target.position.clone(),delay:.55,damage:attackDamage(type,this.balance?.level||this.round)});
+            if(type==='fire') (this.enemyHits ||= []).push({target:a.target,player:a.player,point:a.target.position.clone(),origin:m.position.clone(),range:a.range||plan.range,delay:.55,damage:attackDamage(type,this.balance?.level||this.round)});
             else if(a.player&&this.iframes===0){this.hp=Math.max(0,this.hp-attackDamage(type,this.balance?.level||this.round));this.iframes=.7}
-            else if(!a.player&&a.target.userData.alive){this.harmNpcGroup(a.target,attackDamage(type,this.balance?.level||this.round))}
+            else if(!a.player&&a.target.userData.alive){this.harmNpcGroup(a.target,attackDamage(type,this.balance?.level||this.round),m.position,a.range||plan.range)}
           }
         }
         if(a.elapsed>=attackDuration)u.strike=null;
@@ -693,7 +693,7 @@ export function installGameplay(World) {
       if (hit) {
         let root = hit.object;
         while (root.parent && !this.monsters.includes(root)) root = root.parent;
-        if (this.monsters.includes(root)) this.damageMonster(root, shot.damage);
+        if (this.monsters.includes(root)&&(!shot.origin||hit.point.distanceTo(shot.origin)<=shot.range+1e-8)) this.damageMonster(root, shot.damage);
         shot.life = 0;
       }
       shot.mesh.position.add(step);
@@ -720,21 +720,19 @@ export function installGameplay(World) {
       const bd = target ? dist(g.position, target.position) : Infinity;
       my.phase=(my.phase||0)+dt;my.attackTime=(my.attackTime??2)+dt;
       if (target) {
-        const contact=(bodyRadius[my.kind]||3)+(bodyRadius[target.userData.type]||3)+.9;
-        const reach=my.kind==='storm'?32:contact+3;
-        const stop=my.kind==='storm'?22:contact;
+        const contact=helperContact(my.kind,target.userData.type),reach=contact+1,stop=contact;
         const dx = target.position.x - g.position.x,
           dz = target.position.z - g.position.z;
         g.rotation.y = Math.atan2(dx, dz);
         if (bd > stop) {
-          g.position.x += (dx / bd) * 9.5 * dt;
-          g.position.z += (dz / bd) * 9.5 * dt;
+          const blockers=[...this.monsters.filter(m=>m!==target&&m.userData.alive).map(m=>({position:m.position,radius:bodyRadius[m.userData.type]||3})),...this.npcs.filter(n=>n.userData.alive).map(n=>({position:n.position,radius:.45})),...this.myths.filter(h=>h!==my&&h.life>0).map(h=>({position:h.group.position,radius:bodyRadius[h.kind]||3}))];
+          const move=helperPursuitStep(g.position,target.position,my.kind,target.userData.type,target.userData.speed,blockers,dt);g.position.x+=move.x;g.position.z+=move.z;
         }
         g.position.y = this.height(g.position.x, g.position.z);
         if (bd < reach && my.cd <= 0) {
           my.cd = 1.2;my.attackTime=0;
           this.attackFx(my.kind, target.position);
-          (this.helperHits ||= []).push({target,delay:.52});
+          (this.helperHits ||= []).push({target,source:my,kind:my.kind,delay:.52});
           if (my.kind === "slap") g.rotation.x = -0.5;
         }
         this.poseHelper?.(my);
@@ -743,9 +741,9 @@ export function installGameplay(World) {
       if (my.life <= 0) this.scene.remove(g);
     }
     this.myths = this.myths.filter((m) => m.life > 0);
-    for(const hit of this.helperHits||[]){hit.delay-=dt;if(hit.delay<=0&&hit.target.userData.alive&&this.monsters.includes(hit.target))this.damageMonster(hit.target,45*(1+9*progress(this.balance?.level||this.round)),'helper');}
+    for(const hit of this.helperHits||[]){hit.delay-=dt;if(hit.delay<=0&&hit.source?.life>0&&hit.target.userData.alive&&this.monsters.includes(hit.target)&&helperCanStrike({position:hit.source.group.position,kind:hit.kind},{position:hit.target.position,type:hit.target.userData.type}))this.damageMonster(hit.target,helperDamage(hit.kind,this.balance?.level||this.round),'helper');}
     this.helperHits=(this.helperHits||[]).filter(h=>h.delay>0);
-    for(const hit of this.enemyHits||[]){hit.delay-=dt;if(hit.delay<=0&&dist(hit.target.position,hit.point)<4){if(hit.player&&this.iframes===0){this.hp=Math.max(0,this.hp-hit.damage);this.iframes=.7}else if(!hit.player&&hit.target.userData.alive){this.harmNpcGroup(hit.target,hit.damage)}}}
+    for(const hit of this.enemyHits||[]){hit.delay-=dt;if(hit.delay<=0&&dist(hit.target.position,hit.point)<4&&withinRange(hit.origin,hit.target.position,hit.range)){if(hit.player&&this.iframes===0){this.hp=Math.max(0,this.hp-hit.damage);this.iframes=.7}else if(!hit.player&&hit.target.userData.alive){this.harmNpcGroup(hit.target,hit.damage,hit.origin,hit.range)}}}
     this.enemyHits=(this.enemyHits||[]).filter(h=>h.delay>0);
     this.resolveActorContacts?.();
     for (const e of this.effects) {
@@ -779,7 +777,7 @@ export function installGameplay(World) {
     if (this.hp <= 0 || this.npcDeaths >= this.npcDeathLimit)
       this.endGame(false);
   };
-  p.harmNpcGroup=function(target,amount){for(const n of this.npcs)if(n.userData.alive&&dist(n.position,target.position)<1.5){n.userData.hp-=shieldedDamage(n.userData,amount,this.balance?.level||this.round);if(n.userData.hp<=0)this.killNpc(n)}};
+  p.harmNpcGroup=function(target,amount,origin,range){for(const n of this.npcs)if(n.userData.alive&&dist(n.position,target.position)<1.5&&withinRange(origin,n.position,range)){n.userData.hp-=shieldedDamage(n.userData,amount,this.balance?.level||this.round);if(n.userData.hp<=0)this.killNpc(n)}};
   p.killNpc = function (n) {
     if (!n.userData.alive) return;
     n.userData.alive = false;
