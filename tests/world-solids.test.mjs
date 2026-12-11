@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import {installScenery} from '../src/game/scenery.js';
+import {installCombatVisuals} from '../src/game/combat-visuals.js';
+import {worldSolids,steerAroundSolids} from '../src/game/world-solids.mjs';
+import {roundStats} from '../src/game/balance.mjs';
+import {createMatch,stepMatch} from '../server/versus-simulation.mjs';
+test('actual rendered mountain stays solid for avatar, NPC, monster and helper after forest setup',()=>{class World{};installScenery(World);installCombatVisuals(World);const w=new World();const actor=()=>{const g=new T.Group();g.position.set(155,0,0);g.userData={alive:true,type:'hydra'};return g};Object.assign(w,{scene:new T.Scene(),player:actor(),camera:new T.PerspectiveCamera(),npcs:[actor()],monsters:[actor()],myths:[{group:actor(),kind:'burn',life:72}],height:()=>0});w.makeMountains();w.makeForest();w.resolveActorContacts();for(const a of [w.player,...w.npcs,...w.monsters,w.myths[0].group])assert.ok(Math.hypot(a.position.x-155,a.position.z)>30);assert.equal(w.obstacles,worldSolids)});
+test('ranked authority blocks all four actor kinds at a mountain',()=>{const s=createMatch(0,()=>0);s.wave=-999;s.pickups=[];s.player.x=155;s.player.z=0;for(const n of s.npcs){n.x=155;n.z=0}for(const m of s.enemies){m.x=155;m.z=0;m.cd=999}s.helpers=[{id:'helper',kind:'burn',x:155,z:0,life:72,cd:999}];stepMatch(s,{},.025);for(const a of [s.player,...s.npcs,...s.enemies,...s.helpers])assert.ok(Math.hypot(a.x-155,a.z)>30)});
+test('AI takes a tangent around scenery instead of walking through its centre',()=>{const v=steerAroundSolids({x:110,z:0},{x:1,z:0},5,[{x:155,z:0,r:40}]);assert.ok(v.x>0);assert.ok(Math.abs(v.z)>.5)});
+test('NPC population and ceil loss thresholds decrease monotonically over 100 rounds',()=>{let lastCount=50,lastRate=.95;for(let r=1;r<=100;r++){const s=roundStats(r),rate=.95-(r-1)/99*.45;assert.ok(s.npcCount<=lastCount&&s.npcCount>=15);assert.ok(rate<=lastRate+1e-10);assert.equal(s.deathLimit,Math.ceil(s.npcCount*rate-1e-8));lastCount=s.npcCount;lastRate=rate}assert.equal(roundStats(1).deathLimit,48);assert.equal(roundStats(100).deathLimit,8)});

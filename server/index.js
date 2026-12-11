@@ -29,8 +29,8 @@ async function gameUser(request,env){const token=cookie(request,SESSION);if(!tok
 const wallet=(env,path,data)=>env.BALAGAN_WALLET.fetch(new Request('https://wallet.internal/'+path.replace(/^\/+/, ''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}))
 
 async function sessionRpc(env,body){
- const stub=env.SOLO_SESSIONS.get(env.SOLO_SESSIONS.idFromName('hydra-solo-cap'));
- for(let attempt=0;attempt<2;attempt++){try{return await stub.fetch('https://sessions/'+body.action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}catch{if(attempt)return json({ok:false,error:'Session connection interrupted. Retry shortly.',retryable:true},503)}}
+ const objectId=env.SOLO_SESSIONS.idFromName('hydra-solo-cap');
+ for(let attempt=0;attempt<2;attempt++){try{const stub=env.SOLO_SESSIONS.get(objectId);return await stub.fetch('https://sessions/'+body.action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}catch{if(attempt)return json({ok:false,error:'Session connection interrupted. Retry shortly.',retryable:true},503)}}
 }
 export class SoloSessionRegistry {
   constructor(state) {

@@ -6,7 +6,7 @@ Design ranges: 10 reference pixels = 1 world metre, independent of screen size o
 
 Armour uses `attack * 500 / (500 + armour)` so armour never makes a creature immune. Shields absorb flat damage for 25 gold / 19 silver / 12 copper successful attacks, including the final charge. Misses do not consume charges. FIFO inventory is preserved; broken equipment disappears.
 
-Player HP 1,000 to 100,000; NPC HP 2,000 to 3,300. NPC population 100 to 50. Allowed deaths are floor(population * percentage), 95% to 50%; loss occurs on the next death (96th / 26th at the endpoints).
+Player HP 1,000 to 100,000; NPC HP 2,000 to 3,300. NPC population 50 to 15. Loss occurs at ceil(population * percentage), 95% to 50% (48th / 8th deaths at the endpoints).
 
 Implementation defaults for unspecified endpoints: solo duration 180 to 300 seconds; monster speed 1 to 1.5 times its species speed; NPC speed 1 to 1.35 times its base movement. HVM remains 10 minutes and chooses one shared difficulty profile uniformly from levels 50 through 100. Healing restores 50% NPC max HP / 30% player max HP, capped at max. Myth helper damage scales with level; its 72-second lifetime is unchanged.
 
@@ -32,3 +32,5 @@ Authoritative world-unit ranges: gun 23, arrow 12, magic 81; dinosaur tail 10, d
 Raw per-helper attacks now interpolate independently from round 1 to 100: daemon 190–730, giant 240–960, dragon 700–1,240. Monster armour still applies. These replace the old common 45–450 value.
 
 Helpers have no shooting-distance cap. They pursue their locked monster to body contact, attack until it dies, then pursue the next monster. Catch-up speed is at least 14 units/second or the monster speed plus 7. Physical contact is required at impact; 72 active seconds is unchanged.
+
+Gun and arrow now reach 50.6 and 26.4 world units (2.2 times the preceding ranges); magic stays at 81. Pursuit is 10% faster; attack cooldowns are 3s beam, 2.5s fire/tail, 1.9s other. Shared solid scenery blocks every actor in both modes.

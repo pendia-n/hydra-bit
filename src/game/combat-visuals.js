@@ -1,3 +1,4 @@
+import {resolveWorldBodies} from './world-solids.mjs';
 import * as T from 'three';
 import {bodyRadius,separateBodies,attackEnvelope,hammerAngle} from './combat-rules.mjs';
 const colors={gold:'#e9bf49',silver:'#c5d5df',copper:'#b97a4e'};
@@ -8,7 +9,7 @@ export function installCombatVisuals(World){
   for(const n of this.npcs)if(n.userData.alive)bodies.push({position:n.position,radius:.45,weight:1});
   for(const m of this.monsters)if(m.userData.alive)bodies.push({position:m.position,radius:bodyRadius[m.userData.type]||3,weight:.12,large:true});
   for(const h of this.myths)if(h.life>0)bodies.push({position:h.group.position,radius:bodyRadius[h.kind]||3,weight:.12,large:true});
-  separateBodies(bodies);
+  for(let pass=0;pass<3;pass++){separateBodies(bodies);resolveWorldBodies(bodies,this.obstacles)}
   for(const n of this.npcs)if(n.userData.wornShield&&!n.userData.shieldTier)this.wearShield(n,null);
   this.camera.position.x=this.player.position.x;this.camera.position.z=this.player.position.z;
   for(const n of [...this.npcs,...this.monsters])if(n.userData.alive)n.position.y=this.height(n.position.x,n.position.z);

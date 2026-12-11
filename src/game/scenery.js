@@ -1,8 +1,9 @@
+import {worldSolids,mountainLayouts,forestLayouts} from './world-solids.mjs';
 import * as T from "three";
 export function installScenery(World) {
   const p = World.prototype;
   p.makeForest = function () {
-    this.obstacles = [];
+    this.obstacles = worldSolids;
     const trunkMat = new T.MeshStandardMaterial({
         color: "#594734",
         roughness: 1,
@@ -10,12 +11,7 @@ export function installScenery(World) {
       leafMats = ["#466b43", "#64834a", "#355c42", "#82925a"].map(
         (color) => new T.MeshStandardMaterial({ color, roughness: 0.95 }),
       );
-    for (let i = 0; i < 110; i++) {
-      const a = i * 2.399,
-        r = 55 + (i % 20) * 10,
-        x = Math.cos(a) * r,
-        z = Math.sin(a) * r;
-      if (Math.hypot(x + 17, z + 31) < 28) continue;
+    for (const {x,z,index:i} of forestLayouts()) {
       const g = new T.Group();
       g.position.set(x, this.height(x, z), z);
       const h = 5 + (i % 5) * 0.8;
@@ -55,15 +51,14 @@ export function installScenery(World) {
           g.add(c);
         }
       }
-      this.obstacles.push({x,z,r:.55});
+
       this.scene.add(g);
     }
   };
   p.makeMountains = function () {
-    for (let i = 0; i < 15; i++) {
-      const a = (i / 15) * Math.PI * 2,
-        r = 155 + (i % 3) * 15,
-        h = 25 + ((i * 7) % 21);
+    this.obstacles = worldSolids;
+    for (const {x:worldX,z:worldZ,index:i} of mountainLayouts()) {
+      const h = 25 + ((i * 7) % 21);
       const geo = new T.ConeGeometry(25, h, 24, 12);
       const pos = geo.attributes.position;
       for (let j = 0; j < pos.count; j++) {
@@ -85,7 +80,7 @@ export function installScenery(World) {
           roughness: 1,
         }),
       );
-      mesh.position.set(Math.cos(a) * r, h / 2 - 5, Math.sin(a) * r);
+      mesh.position.set(worldX, h / 2 - 5, worldZ);
       this.scene.add(mesh);
     }
   };

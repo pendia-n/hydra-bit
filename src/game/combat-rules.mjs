@@ -42,7 +42,7 @@ export function attackPlan(type,distance,targetRadius=.55){
  const kind=type==='chimera'?'fire':type==='Godzilla'?(distance<=attackDistance(type,'tail',targetRadius)?'tail':'beam'):type==='cyclops'?'hammer':type==='hydra'?'bite':'claw';
  const range=attackDistance(type,kind,targetRadius);
  const ranged=kind==='beam'||kind==='fire';
- return {kind,range,trigger:ranged?range:Math.min(range,contact+.4),stop:ranged?Math.max(contact,range-(kind==='beam'?8:3)):contact,cooldown:kind==='beam'?3.3:kind==='fire'||kind==='tail'?2.8:2.1};
+ return {kind,range,trigger:ranged?range:Math.min(range,contact+.4),stop:ranged?Math.max(contact,range-(kind==='beam'?8:3)):contact,cooldown:kind==='beam'?3:kind==='fire'||kind==='tail'?2.5:1.9};
 }
 export function attackEnvelope(elapsed){if(elapsed<.24||elapsed>1.1)return 0;return elapsed<.52?(elapsed-.24)/.28:Math.max(0,1-(elapsed-.52)/.58)}
 // Positions are mutable {x,z}; the same solver runs in solo and ranked authority.

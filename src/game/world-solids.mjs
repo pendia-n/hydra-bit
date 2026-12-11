@@ -1,0 +1,8 @@
+// Deterministic collision footprints shared by scenery, solo and ranked authority.
+export function mountainLayouts(){return Array.from({length:15},(_,i)=>{const a=i/15*Math.PI*2,r=155+(i%3)*15;return {x:Math.cos(a)*r,z:Math.sin(a)*r,r:30,kind:'mountain',index:i}})}
+export function forestLayouts(){const trees=[];for(let i=0;i<110;i++){const a=i*2.399,r=55+(i%20)*10,x=Math.cos(a)*r,z=Math.sin(a)*r;if(Math.hypot(x+17,z+31)>=28)trees.push({x,z,r:.55,kind:'tree',index:i})}return trees}
+export const worldSolids=Object.freeze([...mountainLayouts(),...forestLayouts(),{x:-23,z:-23,r:5.25,kind:'cabin'},{x:31,z:-37,r:5.25,kind:'cabin'}]);
+export function constrainToSolids(position,radius,solids=worldSolids){for(let pass=0;pass<8;pass++){let moved=false;for(const o of solids){const dx=position.x-o.x,dz=position.z-o.z,d=Math.hypot(dx,dz),reach=o.r+radius+.06;if(d>=reach)continue;const nx=d>1e-8?dx/d:1,nz=d>1e-8?dz/d:0;position.x=o.x+nx*reach;position.z=o.z+nz*reach;moved=true}if(!moved)break}return position}
+// Prefer a clear tangent when a direct pursuit would lead into solid scenery.
+export function steerAroundSolids(position,direction,radius,solids=worldSolids){const length=Math.hypot(direction.x,direction.z);if(!length)return direction;const nx=direction.x/length,nz=direction.z/length,px=-nz,pz=nx;let steer=0;for(const o of solids){const dx=o.x-position.x,dz=o.z-position.z,along=dx*nx+dz*nz,side=dx*px+dz*pz,reach=o.r+radius+.5;if(along>0&&along<reach+6&&Math.abs(side)<reach){steer+=(side>0?-1:1)*2.5}}steer=Math.max(-3,Math.min(3,steer));const x=nx+px*steer,z=nz+pz*steer,l=Math.hypot(x,z);return {x:x/l*length,z:z/l*length}}
+export function resolveWorldBodies(bodies,solids=worldSolids){for(const b of bodies)constrainToSolids(b.position,b.radius,solids)}

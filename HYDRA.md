@@ -157,15 +157,15 @@ Individual quantities such as HP and NPC population are rounded where specified 
 | --- | --- | --- |
 | Player max HP | 1,000 | 100,000 |
 | NPC max HP | 2,000 | 3,300 |
-| Total NPCs | 100 | 50 |
+| Total NPCs | 50 | 15 |
 | Allowed death percentage | 95% | 50% |
-| Allowed deaths | 95 | 25 |
-| Death that causes loss | 96th | 26th |
+| Maximum deaths before loss | 47 | 7 |
+| Death that causes loss | 48th | 8th |
 | Solo round duration | 180 seconds | 300 seconds |
 | NPC movement multiplier | 1× | 1.35× |
 | Monster movement multiplier | 1× | 1.5× |
 
-Allowed deaths are `floor(NPC count * allowed percentage)`; loss occurs on the next death. Health, NPCs and ordinary inventory reset for each solo round. Kills shown in the current solo result are the final round's counter, not a stored cumulative total across all 100 rounds.
+The loss threshold is `ceil(NPC count * casualty percentage)`; loss occurs when deaths reach that threshold. Health, NPCs and ordinary inventory reset for each solo round. Kills shown in the current solo result are the final round's counter, not a stored cumulative total across all 100 rounds.
 
 ### Hostile creatures
 
@@ -202,8 +202,8 @@ Monster range checks account for the attacker's body radius and the target's rad
 
 | Weapon | Raw damage: round 1 → 100 | Range | Fire cooldown |
 | --- | --- | --- | --- |
-| Gun | 160 → 700 | 230 reference px / 23 units | 0.15 seconds |
-| Arrow | 100 → 380 | 120 reference px / 12 units | 0.28 seconds |
+| Gun | 160 → 700 | 506 reference px / 50.6 units | 0.15 seconds |
+| Arrow | 100 → 380 | 264 reference px / 26.4 units | 0.28 seconds |
 | Magic | 210 → 670 | 810 reference px / 81 units | 0.85 seconds |
 
 Gun and bow use distinct projectile visuals; arrows have an arc. Magic uses an aimed target and storm effects. The current implementation does not add a separate bow armour-penetration bonus or magic multi-target damage mechanic merely because those were discussed as possible designs.
@@ -442,3 +442,10 @@ When changing gameplay, check the relevant client and ranked-server paths togeth
 - Controls: effective installer order, touch/desktop visibility, hold-fire release, auto-run override and HVM no-pause behaviour.
 
 Keep these invariants intact: helpers are allies; unprovoked monsters target NPCs; NPC safety has priority; shield gifts remain FIFO; a lost connection must not silently replace the run UUID; and a client-supplied rank must never be accepted as the ranked result.
+
+## Population, pursuit and solid scenery update — 11 December 2026
+
+- Gun range: **50.6 units**; arrow range: **26.4 units**. Magic remains **81 units**. Out-of-range impacts still do no damage.
+- NPC population interpolates from **50** at round 1 to **15** at round 100. The loss threshold is `ceil(NPC count × casualty rate)`, with casualty rate decreasing from **95%** to **50%**. Thus round 1 loses at **48 deaths** and round 100 at **8 deaths**. A round with fewer deaths may finish successfully.
+- Hostile pursuit speed is 10% higher. Attack recovery is 3 seconds for beam, 2.5 for fire/tail, 1.9 for other attacks. HP, damage and defence endpoints remain unchanged.
+- Mountains, tree trunks and cabins have shared solid footprints in solo and ranked simulation. Avatar, NPCs, hostiles and summoned helpers are constrained outside them; AI steers around the scenery.

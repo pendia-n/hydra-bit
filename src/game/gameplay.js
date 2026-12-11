@@ -1,3 +1,4 @@
+import {steerAroundSolids,worldSolids} from './world-solids.mjs';
 import {helperNames} from './helper-models.js';
 import {supplyTypes,supplyAmount,supplyPosition} from './supplies.mjs';
 import {roundStats,monsterStats,ranges,attackDamage,armoredDamage,shieldedDamage,progress,helperDamage,withinRange} from './balance.mjs';
@@ -543,7 +544,7 @@ export function installGameplay(World) {
       -340,
       340,
     );
-    const blocked=(x,z)=>Math.abs(x+23)<5&&Math.abs(z+23)<4||Math.abs(x-31)<5&&Math.abs(z+37)<4||(this.obstacles||[]).some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.5);
+    const blocked=(x,z)=>(this.obstacles||worldSolids).some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.61);
     if(blocked(this.player.position.x,oldZ))this.player.position.x=oldX;
     if(blocked(this.player.position.x,this.player.position.z))this.player.position.z=oldZ;
     if (this.jumpVelocity || this.player.position.y > 0) {
@@ -612,7 +613,8 @@ export function installGameplay(World) {
         }
       }
       const movement = npcDirection(n.position, zone, this.monsters.filter(m=>m.userData.alive&&dist(m.position,n.position)<24).map(m=>m.position), u.dir,this.npcs.filter(other=>other!==n&&other.userData.alive&&dist(n.position,other.position)<3).map(other=>other.position));
-      let vx = movement.x, vz = movement.z, speed = movement.speed*(this.balance?.npcSpeed||1);
+      const route=steerAroundSolids(n.position,movement,.45,this.obstacles);
+      let vx = route.x, vz = route.z, speed = movement.speed*(this.balance?.npcSpeed||1);
       if(movement.outside){u.outT+=dt;if(u.outT>20){u.hp-=5;u.outT=0}}else u.outT=0;
       if(!nearest)u.dir+=(Math.random()-.5)*dt;
       const l = Math.hypot(vx, vz) || 1;
@@ -639,8 +641,9 @@ export function installGameplay(World) {
       const plan=attackPlan(u.type,d,player?.55:.45);
       if (d > plan.stop && !u.strike) {
         const speed = u.speed;
-        m.position.x += (dx / d) * speed * dt;
-        m.position.z += (dz / d) * speed * dt;
+        const route=steerAroundSolids(m.position,{x:dx/d,z:dz/d},bodyRadius[u.type]||3,this.obstacles);
+        m.position.x += route.x * speed * dt;
+        m.position.z += route.z * speed * dt;
       }
       m.position.y = this.height(m.position.x, m.position.z);
       m.rotation.y = Math.atan2(dx, dz);
@@ -725,7 +728,7 @@ export function installGameplay(World) {
           dz = target.position.z - g.position.z;
         g.rotation.y = Math.atan2(dx, dz);
         if (bd > stop) {
-          const blockers=[...this.monsters.filter(m=>m!==target&&m.userData.alive).map(m=>({position:m.position,radius:bodyRadius[m.userData.type]||3})),...this.npcs.filter(n=>n.userData.alive).map(n=>({position:n.position,radius:.45})),...this.myths.filter(h=>h!==my&&h.life>0).map(h=>({position:h.group.position,radius:bodyRadius[h.kind]||3}))];
+          const blockers=[...(this.obstacles||worldSolids).map(o=>({position:o,radius:o.r})),...this.monsters.filter(m=>m!==target&&m.userData.alive).map(m=>({position:m.position,radius:bodyRadius[m.userData.type]||3})),...this.npcs.filter(n=>n.userData.alive).map(n=>({position:n.position,radius:.45})),...this.myths.filter(h=>h!==my&&h.life>0).map(h=>({position:h.group.position,radius:bodyRadius[h.kind]||3}))];
           const move=helperPursuitStep(g.position,target.position,my.kind,target.userData.type,target.userData.speed,blockers,dt);g.position.x+=move.x;g.position.z+=move.z;
         }
         g.position.y = this.height(g.position.x, g.position.z);
