@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {safeZone,monsterTarget,npcDirection,hammerAngle,impactTime} from '../src/game/combat-rules.mjs';
 const player={position:{x:1,z:0}}, npc={position:{x:20,z:0},userData:{alive:true}};
 test('nearby avatar is ignored until it provokes a monster',()=>{assert.equal(monsterTarget(false,player,[npc],{x:0,z:0}),npc);assert.equal(monsterTarget(true,player,[npc],{x:0,z:0}),player);assert.equal(monsterTarget(false,player,[],{x:0,z:0}),null)});
-test('safe zone continuously shrinks in both modes',()=>{assert.equal(safeZone(180,'solo',0).radius,100);assert.equal(safeZone(0,'solo',180).radius,32);assert.equal(safeZone(0,'versus',600).radius,35)});
+test('safe zone continuously shrinks in both modes',()=>{assert.equal(safeZone(180,'solo',0).radius,240);assert.equal(safeZone(0,'solo',180).radius,32);assert.equal(safeZone(0,'versus',600).radius,35)});
 test('NPC escapes toward safety even when threat is inward',()=>{const v=npcDirection({x:98,z:0},{x:0,z:0,radius:100},{x:90,z:0},0);assert.ok(v.x<0);const outside=npcDirection({x:110,z:0},{x:0,z:0,radius:100},null,0);assert.ok(outside.outside&&outside.x<0)});
 test('hammer winds up, strikes at impact, and recovers',()=>{assert.ok(hammerAngle(.37)<-2);assert.ok(hammerAngle(impactTime)>.8);assert.ok(hammerAngle(1.1)<0)});
 import * as T from 'three';

@@ -28,6 +28,10 @@ async function auth(request,env){
 async function gameUser(request,env){const token=cookie(request,SESSION);if(!token)return null;const res=await env.BALAGAN.fetch(new Request(HUB+'/api/session',{headers:{'X-Balagan-Game':GAME,Authorization:'Bearer '+token}}));return res.ok?res.json():null}
 const wallet=(env,path,data)=>env.BALAGAN_WALLET.fetch(new Request('https://wallet.internal/'+path.replace(/^\/+/, ''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}))
 
+async function sessionRpc(env,body){
+ const stub=env.SOLO_SESSIONS.get(env.SOLO_SESSIONS.idFromName('hydra-solo-cap'));
+ for(let attempt=0;attempt<2;attempt++){try{return await stub.fetch('https://sessions/'+body.action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}catch{if(attempt)return json({ok:false,error:'Session connection interrupted. Retry shortly.',retryable:true},503)}}
+}
 export class SoloSessionRegistry {
   constructor(state) {
     this.state=state
@@ -108,7 +112,7 @@ export class VersusMatchRegistry {
    sim.elapsed=Math.max(sim.elapsed,Math.min(600,(now-row.started)/1000));sim.ended=sim.player.hp<=0||sim.lost>=(sim.deathLimit||20)||sim.elapsed>=600;
    const result=sim.ended?matchResult(sim):null;
    this.state.storage.sql.exec('UPDATE versus_v2 SET touched=?,seq=?,simulation=?,result=? WHERE id=?',now,body.seq,JSON.stringify(sim),result?JSON.stringify(result):null,body.id);
-   return json(result?{...result,state:publicMatch(sim)}:{ok:true,state:publicMatch(sim),score:sim.npcs.filter(n=>n.hp>0).length*1000+sim.kills});
+   return json(result?{...result,state:publicMatch(sim)}:{ok:true,acknowledgedActionIds:sim.seen,state:publicMatch(sim),score:sim.npcs.filter(n=>n.hp>0).length*1000+sim.kills});
   }
   if(body.action==='finish'){
    if(!sim.ended)return json({error:'The active match has not finished.'},409);
@@ -130,7 +134,7 @@ export default {
       const body=await request.json().catch(()=>({}))
       const user=action==='start'?await gameUser(request,env):null;
       const id=env.SOLO_SESSIONS.idFromName('hydra-solo-cap')
-      const response=await env.SOLO_SESSIONS.get(id).fetch('https://sessions/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,action,userId:user?.id||null})})
+      const response=await sessionRpc(env,{...body,action,userId:user?.id||null})
       if(action==='start'&&response.ok){if(user?.id){const paid=await wallet(env,'/entry',{userId:user.id,game:'hydra-bit-solo',runId:body.id});if(!paid.ok){await env.SOLO_SESSIONS.get(id).fetch('https://sessions/end',{method:'POST',body:JSON.stringify({id:body.id,action:'end'})});return paid}}return json({...await response.json(),user:user?{id:user.id,username:user.username}:null})}
       return response
     }

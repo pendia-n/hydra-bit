@@ -1,3 +1,4 @@
+import {helperNames} from './helper-models.js';
 import {supplyTypes,supplyAmount,supplyPosition} from './supplies.mjs';
 import {roundStats,monsterStats,ranges,attackDamage,armoredDamage,shieldedDamage,progress} from './balance.mjs';
 import {safeZone, monsterTarget, npcDirection, hammerAngle, attackDuration, impactTime, attackPlan, bodyRadius, shieldTier, equipNextShield} from "./combat-rules.mjs";
@@ -79,7 +80,7 @@ export function installGameplay(World) {
       for (const g of list) this.scene.remove(g);
       list.length = 0;
     }
-    if(!preserveMyths){for (const m of this.myths) this.scene.remove(m.group);this.myths = [];}
+    if(!preserveMyths){for (const m of this.myths){if(this.retireHelper)this.retireHelper(m.group);else this.scene.remove(m.group);}this.myths = [];}
     for (const shot of this.shots || []) { this.scene.remove(shot.mesh); shot.mesh.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
     this.shots = [];
     this.enemyHits=[];this.helperHits=[];
@@ -138,7 +139,7 @@ export function installGameplay(World) {
     this.npcDeathLimit=this.balance.deathLimit;
     for (let i = 0; i < this.npcCount; i++) {
       const a = Math.random() * 6.28,
-        r = 10 + Math.random() * 60;
+        r = 25 + Math.sqrt(Math.random()) * 170;
       this.spawnNpc(Math.cos(a) * r, Math.sin(a) * r);
     }
     const count =
@@ -147,7 +148,7 @@ export function installGameplay(World) {
         : 6 + Math.min(6, Math.floor(this.round * 0.5));
     for (let i = 0; i < count; i++) {
       const a = i * 2.399,
-        r = 55 + Math.random() * 35;
+        r = 170 + Math.random() * 55;
       this.spawnRandomEnemy(Math.cos(a) * r, Math.sin(a) * r);
     }
     for (const [type, count] of [
@@ -187,7 +188,7 @@ export function installGameplay(World) {
       summonReady: !!this.summonReady,
       nearNpc: !!this.nearNpc,
       map: {player:{x:this.player.position.x,z:this.player.position.z,yaw:this.yaw},zone:this.zone,npcs:this.npcs.filter(n=>n.userData.alive).map(n=>({x:n.position.x,z:n.position.z,hp:n.userData.hp})),monsters:this.monsters.filter(m=>m.userData.alive).map(m=>({x:m.position.x,z:m.position.z}))},
-      autoRun:!!this.autoRun,
+      autoRun:!!this.autoRun,summonPending:(this.pendingActions||[]).some(a=>a.type==='myth'),activeMyths:this.myths.filter(m=>m.life>0).map(m=>({name:helperNames[m.kind],seconds:Math.ceil(m.life)})),
       ...extra,
     });
   };
@@ -389,7 +390,7 @@ export function installGameplay(World) {
     if (type === "storm") {
       for (let i = 0; i < 12; i++) {
         const ice = new THREE.Mesh(
-          new THREE.BoxGeometry(0.25, 0.45, 0.25),
+          new THREE.BoxGeometry(.7,.7,.7),
           material("#b5e6f4", { emissive: "#5cabc5", emissiveIntensity: 0.3 }),
         );
         ice.position
@@ -408,12 +409,10 @@ export function installGameplay(World) {
           velocity: new THREE.Vector3(0, -10, 0),
         });
       }
-      this.lineFx(
-        pos.clone().add(new THREE.Vector3(0, 12, 0)),
-        pos,
-        "#c7eeff",
-        0.4,
-      );
+      for(let j=0;j<4;j++){
+        const ring=new THREE.Mesh(new THREE.TorusGeometry(2+j*.45,.055,6,40,Math.PI*1.6),new THREE.MeshBasicMaterial({color:'#b9e8f4',transparent:true,opacity:.6,depthWrite:false}));
+        ring.position.copy(pos).add(new THREE.Vector3(0,1.5+j*1.3,0));ring.rotation.x=Math.PI/2+j*.12;this.scene.add(ring);this.effects.push({mesh:ring,life:.8,spin:5});
+      }
     } else if (type === "fire" || type === "burn") {
       for (let i = 0; i < 10; i++) {
         const mesh = new THREE.Mesh(
@@ -484,26 +483,13 @@ export function installGameplay(World) {
     this.report();
   };
   p.summon = function () {
-    if (!this.summonReady || this.dead) return;
-    this.summonReady = false;
-    this.summonsUsed++;
-    this.killWindow = [];
-    const methods = [this.spawnDragon, this.spawnSphinx, this.spawnGiant],
-      index = Math.floor(Math.random() * 3);
-    const g = methods[index].call(
-      this,
-      this.player.position.x + 12,
-      0,
-      this.player.position.z - 10,
-    );
-    this.myths.push({
-      group: g,
-      kind: ["storm", "slap", "burn"][index],
-      life: 72,
-      target: null,
-      cd: 0,
-    });
-    this.report({ notice: "Earned guardian summoned" });
+    if (!this.summonReady || this.dead || this.paused) return false;
+    const methods=[this.spawnDragon,this.spawnSphinx,this.spawnGiant],index=Math.floor(Math.random()*3),kind=['storm','slap','burn'][index];
+    let g;
+    try{g=methods[index].call(this,this.player.position.x+12,0,this.player.position.z-10);if(!g?.isObject3D)throw Error('helper-model')}catch{this.report({notice:'Summon could not finish · quota retained · try again'});return false}
+    this.myths.push({group:g,kind,life:72,target:null,cd:0,phase:0,attackTime:2});
+    this.summonReady=false;this.summonsUsed++;this.killWindow=[];
+    this.report({notice:helperNames[kind]+' summoned · 72 seconds'});return true;
   };
   p.finishRound = function () {
     if (this.dead) return;
@@ -546,16 +532,16 @@ export function installGameplay(World) {
     this.player.position.x = clamp(
       this.player.position.x +
         ((Math.cos(this.yaw) * s - Math.sin(this.yaw) * f) / norm) * speed * dt,
-      -170,
-      170,
+      -340,
+      340,
     );
     this.player.position.z = clamp(
       this.player.position.z +
         ((-Math.cos(this.yaw) * f - Math.sin(this.yaw) * s) / norm) *
           speed *
           dt,
-      -170,
-      170,
+      -340,
+      340,
     );
     const blocked=(x,z)=>Math.abs(x+23)<5&&Math.abs(z+23)<4||Math.abs(x-31)<5&&Math.abs(z+37)<4||(this.obstacles||[]).some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.5);
     if(blocked(this.player.position.x,oldZ))this.player.position.x=oldX;
@@ -716,10 +702,11 @@ export function installGameplay(World) {
     }
     this.shots = (this.shots || []).filter(shot => shot.life > 0);
     for (const my of this.myths) {
+      if(my.serverDriven){my.phase=(my.phase||0)+dt;my.attackTime=(my.attackTime??2)+dt;this.poseHelper?.(my);continue;}
       my.life -= dt;
       my.cd -= dt;
       const g = my.group;
-      if (my.life <= 0) { this.scene.remove(g); continue; }
+      if (my.life <= 0) { if(this.retireHelper)this.retireHelper(g);else this.scene.remove(g);continue; }
       if (!my.target?.userData.alive || !this.monsters.includes(my.target)) {
         my.target = null;
         let nearest = Infinity;
@@ -747,13 +734,10 @@ export function installGameplay(World) {
         if (bd < reach && my.cd <= 0) {
           my.cd = 1.2;my.attackTime=0;
           this.attackFx(my.kind, target.position);
-          (this.helperHits ||= []).push({target,delay:my.kind==='storm'?.65:.3});
+          (this.helperHits ||= []).push({target,delay:.52});
           if (my.kind === "slap") g.rotation.x = -0.5;
         }
-        const wave=Math.max(0,Math.sin(Math.min(1,my.attackTime/1.1)*Math.PI));
-        g.rotation.x=my.kind==='slap'?-wave*.65:Math.sin(my.phase*1.6)*.025;
-        if(my.kind==='slap'&&g.userData.claws)for(const paw of g.userData.claws)paw.rotation.x=-wave*1.8;
-        if(my.kind==='burn'&&g.userData.arms)for(const arm of g.userData.arms){arm.rotation.x=-wave*1.2;arm.rotation.z=wave*.55;}
+        this.poseHelper?.(my);
 
       }
       if (my.life <= 0) this.scene.remove(g);
@@ -765,11 +749,11 @@ export function installGameplay(World) {
     this.enemyHits=(this.enemyHits||[]).filter(h=>h.delay>0);
     this.resolveActorContacts?.();
     for (const e of this.effects) {
-      e.life -= dt;
+      e.life -= dt;if(e.spin)e.mesh.rotation.z+=dt*e.spin;
       if (e.velocity) e.mesh.position.addScaledVector(e.velocity, dt);
       if (e.mesh.material.transparent)
         e.mesh.material.opacity = Math.max(0, e.life);
-      if (e.life <= 0) this.scene.remove(e.mesh);
+      if (e.life <= 0){this.scene.remove(e.mesh);e.mesh.geometry?.dispose();if(Array.isArray(e.mesh.material))e.mesh.material.forEach(m=>m.dispose());else e.mesh.material?.dispose();}
     }
     this.effects = this.effects.filter((e) => e.life > 0);
     this.supplyTimer=(this.supplyTimer??5)-dt;

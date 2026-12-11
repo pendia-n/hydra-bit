@@ -1,7 +1,7 @@
 import {ranges,attackDistance,shieldCharges} from './balance.mjs';
 export function safeZone(time, mode, elapsed, duration=180) {
  const progress=Math.max(0,Math.min(1,1-time/(mode==='versus'?600:duration)));
- return {x:Math.sin(elapsed*.07)*18*progress,z:Math.cos(elapsed*.05)*14*progress,radius:(mode==='versus'?90:100)-progress*(mode==='versus'?55:68)};
+ return {x:Math.sin(elapsed*.07)*18*progress,z:Math.cos(elapsed*.05)*14*progress,radius:240-progress*(mode==='versus'?205:208)};
 }
 export function monsterTarget(aggro,player,npcs,position) {
  if(aggro)return player;

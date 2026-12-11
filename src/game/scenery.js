@@ -10,9 +10,9 @@ export function installScenery(World) {
       leafMats = ["#466b43", "#64834a", "#355c42", "#82925a"].map(
         (color) => new T.MeshStandardMaterial({ color, roughness: 0.95 }),
       );
-    for (let i = 0; i < 75; i++) {
+    for (let i = 0; i < 110; i++) {
       const a = i * 2.399,
-        r = 40 + (i % 13) * 6,
+        r = 55 + (i % 20) * 10,
         x = Math.cos(a) * r,
         z = Math.sin(a) * r;
       if (Math.hypot(x + 17, z + 31) < 28) continue;

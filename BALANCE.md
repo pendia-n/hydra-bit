@@ -18,3 +18,10 @@ NPC retreat always prioritizes entering the safe zone; only blocker avoidance ad
 Solo starts with 24 bullet caches, 20 arrow caches and 24 shields, plus healing. Each bullet cache gives 30 rounds, each arrow cache 14 arrows. Three supplies replenish every five seconds near the player inside the safe boundary, capped at 110 live pickups. Ranked starts with 90 supplies and uses the same replenishment.
 
 Rewards: +10 at 35 cleared rounds, +10 at 70, +15 at 100. A full solo run earns 35 tokens. Failed attempts can restart, but an account can complete only one 100-round run per hub day (00:05 UTC+3 reset). Rewards bind to the account that started the run and existing wallet entry; retries are idempotent. Authenticated usernames appear in results.
+
+## Myth helpers and arena
+The three allies are shown as dragon (blue wingless Chinese dragon; ice rain and wind), daemon (winged human-faced sphinx; rears and strikes with both forelimbs), and giant (molten humanoid; flaming sword sweep). They remain allies without enemy HP and last 72 active seconds. Models share geometry/materials and use instancing for scales, feathers and flames. Expiration releases per-instance resources.
+
+Solo spends quota only after model construction succeeds. Ranked commands remain pending until authority acknowledges them; a summon received just before quota becomes ready is deferred rather than discarded. Ranked helper positions, lifetimes and strike events follow the authoritative state.
+
+Auto-run has a dedicated visible toggle in desktop and touch layouts plus Z. The terrain is 720 by 720 world units and the initial safe radius is 240, shrinking to 32 in solo / 35 in ranked. Outer ground is shaded as storm territory as the boundary contracts. Heartbeat retries retain the original session ID and provide reconnect feedback; transient network closures can still occur outside the application.

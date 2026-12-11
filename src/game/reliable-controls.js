@@ -1,10 +1,10 @@
 import * as T from 'three';
-export const bindings={KeyQ:'turn',KeyE:'fallback',KeyR:'dash',KeyF:'jump',KeyM:'myth',KeyJ:'magic',KeyI:'gun',KeyK:'bow',KeyP:'potion',KeyO:'shield'};
+export const bindings={KeyZ:'auto',KeyQ:'turn',KeyE:'fallback',KeyR:'dash',KeyF:'jump',KeyM:'myth',KeyJ:'magic',KeyI:'gun',KeyK:'bow',KeyP:'potion',KeyO:'shield'};
 export function installReliableControls(World){
  const p=World.prototype,start=p.start,dispose=p.dispose;
  p.command=function(action){
   if(this.dead||this.paused)return;
-  if(this.mode==='versus'&&['dash','fallback','myth','potion','shield'].includes(action))(this.pendingActions||=[]).push({id:crypto.randomUUID(),type:action});
+  if(this.mode==='versus'&&['dash','fallback','myth','potion','shield'].includes(action)){if(action==='myth'&&(!this.summonReady||(this.pendingActions||[]).some(a=>a.type==='myth')))return;(this.pendingActions||=[]).push({id:crypto.randomUUID(),type:action});if(action==='myth')this.report({notice:'Summoning… waiting for match confirmation'});}
   if(action==='turn')this.yaw+=Math.PI;
   if(action==='jump')this.jump();
   if(action==='auto'){this.autoRun=!this.autoRun;this.report()}
@@ -32,7 +32,12 @@ export function installReliableControls(World){
    this.zoneRing.renderOrder=10;this.scene.add(this.zoneRing);
   }
  };
+ p.installArenaShading=function(ground){
+  this.arenaZone={value:new T.Vector3(0,0,240)};
+  ground.material.onBeforeCompile=shader=>{shader.uniforms.arenaZone=this.arenaZone;shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vArenaPosition;').replace('#include <begin_vertex>','#include <begin_vertex>\nvArenaPosition=(modelMatrix*vec4(position,1.0)).xyz;');shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vArenaPosition;uniform vec3 arenaZone;').replace('#include <color_fragment>','#include <color_fragment>\nfloat storm=smoothstep(arenaZone.z-3.0,arenaZone.z+8.0,length(vArenaPosition.xz-arenaZone.xy));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.17,0.21,0.27),storm*0.8);')};
+ };
  p.updateZoneVisual=function(zone){
+  this.arenaZone?.value.set(zone.x,zone.z,zone.radius);
   if(!this.zoneRing)return;
   const p=this.zoneRing.geometry.attributes.position;for(let i=0;i<128;i++){const a=i/128*Math.PI*2,x=zone.x+Math.cos(a)*zone.radius,z=zone.z+Math.sin(a)*zone.radius;p.setXYZ(i,x,this.height(x,z)+.5,z)}p.needsUpdate=true;this.zoneRing.geometry.computeBoundingSphere();
  };
