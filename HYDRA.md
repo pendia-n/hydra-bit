@@ -449,3 +449,5 @@ Keep these invariants intact: helpers are allies; unprovoked monsters target NPC
 - NPC population interpolates from **50** at round 1 to **15** at round 100. The loss threshold is `ceil(NPC count × casualty rate)`, with casualty rate decreasing from **95%** to **50%**. Thus round 1 loses at **48 deaths** and round 100 at **8 deaths**. A round with fewer deaths may finish successfully.
 - Hostile pursuit speed is 10% higher. Attack recovery is 3 seconds for beam, 2.5 for fire/tail, 1.9 for other attacks. HP, damage and defence endpoints remain unchanged.
 - Mountains, tree trunks and cabins have shared solid footprints in solo and ranked simulation. Avatar, NPCs, hostiles and summoned helpers are constrained outside them; AI steers around the scenery.
+
+Pursuit correction: hostile speed has a 5.8-unit starting floor; chasing continues during attack recovery and most of the wind-up, pausing only around impact. This prevents fleeing NPCs permanently outrunning melee attacks. Weapon fire now emits separate synthesized gunshot, bow release and thunder effects.

@@ -200,12 +200,14 @@ export function installGameplay(World) {
     this.weaponModels?.forEach((g, i) => (g.visible = i === n));
     this.report({ notice: ["Rifle", "Bow", "Lightning staff"][n] });
   };
+  p.playWeaponSound=function(weapon){try{const ctx=this.weaponAudio ||= new (globalThis.AudioContext||globalThis.webkitAudioContext)();ctx.resume();const now=ctx.currentTime,duration=[.16,.22,.85][weapon],gain=ctx.createGain(),filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=[2600,4200,1600][weapon];const buffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*duration),ctx.sampleRate),data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1);const noise=ctx.createBufferSource();noise.buffer=buffer;noise.connect(filter);filter.connect(gain);gain.connect(ctx.destination);gain.gain.setValueAtTime([.2,.09,.24][weapon],now);gain.gain.exponentialRampToValueAtTime(.001,now+duration);noise.start();noise.stop(now+duration);const tone=ctx.createOscillator(),tg=ctx.createGain();tone.type=weapon===0?'sawtooth':'sine';tone.frequency.setValueAtTime([150,700,95][weapon],now);tone.frequency.exponentialRampToValueAtTime([40,160,30][weapon],now+duration);tg.gain.setValueAtTime(.1,now);tg.gain.exponentialRampToValueAtTime(.001,now+duration);tone.connect(tg);tg.connect(ctx.destination);tone.start();tone.stop(now+duration)}catch{}};
   p.fire = function () {
     if (this.dead || this.paused || this.fireCd > 0) return;
     if (!this.ammoCounts || this.ammoCounts[this.weapon] <= 0) {
       this.report({ notice: "Collect ammunition from the field" });
       return;
     }
+    this.playWeaponSound?.(this.weapon);
     this.ammoCounts[this.weapon]--;
     this.ammo = this.ammoCounts[this.weapon];
     this.fireCd = [0.15, 0.28, 0.85][this.weapon];
@@ -639,7 +641,7 @@ export function installGameplay(World) {
         dz = target.position.z - m.position.z,
         d = Math.hypot(dx, dz) || 1;
       const plan=attackPlan(u.type,d,player?.55:.45);
-      if (d > plan.stop && !u.strike) {
+      if (d > plan.stop && !(u.strike&&u.strike.elapsed>=.38&&u.strike.elapsed<=.6)) {
         const speed = u.speed;
         const route=steerAroundSolids(m.position,{x:dx/d,z:dz/d},bodyRadius[u.type]||3,this.obstacles);
         m.position.x += route.x * speed * dt;
