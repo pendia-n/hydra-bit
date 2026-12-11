@@ -1,0 +1,7 @@
+// Top-level SSO avoids third-party-cookie reliance. No credentials enter client storage.
+export function createAccountSession({onUser,mayRestore=()=>true,onError=()=>{},environment=globalThis}){
+ const doc=environment.document,win=environment.window||environment,key='balagan-sso-restored';let current=null,inflight=null;
+ async function refresh({restore=false,force=false}={}){if(inflight)return inflight;inflight=(async()=>{const r=await environment.fetch('/api/me',{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw Error('Account check unavailable');const d=await r.json();current=d.user||null;onUser(current);if(restore&&!current&&mayRestore()){let attempted=true;try{if(force)environment.sessionStorage.removeItem(key);attempted=environment.sessionStorage.getItem(key)==='1';environment.sessionStorage.setItem(key,'1')}catch{}if(!attempted)environment.location.replace('/auth/restore?next='+encodeURIComponent(environment.location.pathname+environment.location.search));}return d})().catch(error=>{onError(error);return null}).finally(()=>inflight=null);return inflight}
+ const returned=()=>{if(mayRestore())void refresh({restore:true,force:true})},pageshow=e=>{if(e.persisted)returned()},visibility=()=>{if(!doc.hidden)returned()};
+ return{refresh,start(){win.addEventListener?.('pageshow',pageshow);doc.addEventListener?.('visibilitychange',visibility);return refresh({restore:true})},stop(){win.removeEventListener?.('pageshow',pageshow);doc.removeEventListener?.('visibilitychange',visibility)}};
+}

@@ -451,3 +451,9 @@ Keep these invariants intact: helpers are allies; unprovoked monsters target NPC
 - Mountains, tree trunks and cabins have shared solid footprints in solo and ranked simulation. Avatar, NPCs, hostiles and summoned helpers are constrained outside them; AI steers around the scenery.
 
 Pursuit correction: hostile speed has a 5.8-unit starting floor; chasing continues during attack recovery and most of the wind-up, pausing only around impact. This prevents fleeing NPCs permanently outrunning melee attacks. Weapon fire now emits separate synthesized gunshot, bow release and thunder effects.
+
+## Automatic Balagan sign-in restoration
+
+The Worker supports `/auth/restore`, a proof-bound silent hub authorization check. Existing local sessions bypass another handoff. On first entry per tab, an existing Balagan session signs the game in without a password form. A true guest returns without a forced login. A per-tab marker prevents redirect loops; it contains no credentials. Menus refresh identity after mobile visibility or back/forward restoration. Active games never trigger an automatic navigation. Cookies stay host-scoped, Secure, HttpOnly and SameSite=Lax. Token and gameplay rules are unchanged.
+
+Regression tests cover existing-session bypass, silent guest restoration and explicit proof-bound sign-in. Production checks exercise anonymous redirect chains; authenticated behavior is covered with isolated fixtures rather than real account credentials.
