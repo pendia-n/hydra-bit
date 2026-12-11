@@ -1,3 +1,4 @@
+import {supplyTypes,supplyAmount,supplyPosition} from './supplies.mjs';
 import {roundStats,monsterStats,ranges,attackDamage,armoredDamage,shieldedDamage,progress} from './balance.mjs';
 import {safeZone, monsterTarget, npcDirection, hammerAngle, attackDuration, impactTime, attackPlan, bodyRadius, shieldTier, equipNextShield} from "./combat-rules.mjs";
 import * as THREE from "three";
@@ -128,7 +129,7 @@ export function installGameplay(World) {
     this.iframes = 0;
     this.zoneTime = 0;
     this.outT = 0;
-    this.spawnTimer = 4;
+    this.spawnTimer = 4;this.supplyTimer=5;this.supplyIndex=0;
     this.summonsUsed = 0;
     this.summonReady = !!this.carriedQuota;
     this.carriedQuota = 0;
@@ -152,11 +153,11 @@ export function installGameplay(World) {
     for (const [type, count] of [
       ["bandage", 9],
       ["potion", 7],
-      ["bullets", 7],
-      ["arrows", 6],
-      ["shield_copper", 2],
-      ["shield_silver", 1],
-      ["shield_gold", 1],
+      ["bullets", 24],
+      ["arrows", 20],
+      ["shield_copper", 10],
+      ["shield_silver", 8],
+      ["shield_gold", 6],
     ])
       for (let i = 0; i < count; i++)
         this.spawnPickup(
@@ -517,7 +518,7 @@ export function installGameplay(World) {
   p.endGame = function (won) {
     if (this.dead) return;
     this.dead = true;
-    this.onEnd({ won, standings: [] });
+    this.onEnd({ won, round:this.round, kills:this.kills, saved:this.npcs.filter(n=>n.userData.alive).length, standings: [] });
   };
   p.jump = function () {
     if (!this.dead && !this.jumpVelocity && this.player.position.y <= 0.01)
@@ -606,8 +607,8 @@ export function installGameplay(World) {
           const t = q.userData.type;
           if (t === "bandage") this.hp = Math.min(this.maxHp, this.hp + this.maxHp*.3);
           if (t === "potion") this.potions++;
-          if (t === "bullets") this.ammoCounts[0] += 8;
-          if (t === "arrows") this.ammoCounts[1] += 3;
+          if (t === "bullets") this.ammoCounts[0] += supplyAmount.bullets;
+          if (t === "arrows") this.ammoCounts[1] += supplyAmount.arrows;
           if (t.startsWith("shield")) { (this.shieldQueue ||= []).push(shieldTier(t)); this.shields=this.shieldQueue.length; }
           this.report({ notice: `Collected ${t.replace("_", " ")}` });
         }
@@ -624,7 +625,7 @@ export function installGameplay(World) {
           nd = d;
         }
       }
-      const movement = npcDirection(n.position, zone, nearest?.position, u.dir);
+      const movement = npcDirection(n.position, zone, this.monsters.filter(m=>m.userData.alive&&dist(m.position,n.position)<24).map(m=>m.position), u.dir,this.npcs.filter(other=>other!==n&&other.userData.alive&&dist(n.position,other.position)<3).map(other=>other.position));
       let vx = movement.x, vz = movement.z, speed = movement.speed*(this.balance?.npcSpeed||1);
       if(movement.outside){u.outT+=dt;if(u.outT>20){u.hp-=5;u.outT=0}}else u.outT=0;
       if(!nearest)u.dir+=(Math.random()-.5)*dt;
@@ -641,7 +642,9 @@ export function installGameplay(World) {
       u.phase += dt;
       u.cd -= dt;
       u.attackMotion = Math.max(0, u.attackMotion - dt);
-      const target = monsterTarget(u.aggro, this.player, this.npcs, m.position);
+      let target=u.aggro?this.player:u.targetNpc;
+      if(!target||target!==this.player&&!target.userData.alive)target=monsterTarget(u.aggro,this.player,this.npcs,m.position);
+      u.targetNpc=target;
       if(!target)continue;
       const player = target === this.player;
       const dx = target.position.x - m.position.x,
@@ -667,7 +670,7 @@ export function installGameplay(World) {
           if(dist(m.position,a.target.position)<=(a.range||plan.range)){
             if(type==='fire') (this.enemyHits ||= []).push({target:a.target,player:a.player,point:a.target.position.clone(),delay:.55,damage:attackDamage(type,this.balance?.level||this.round)});
             else if(a.player&&this.iframes===0){this.hp=Math.max(0,this.hp-attackDamage(type,this.balance?.level||this.round));this.iframes=.7}
-            else if(!a.player&&a.target.userData.alive){a.target.userData.hp-=shieldedDamage(a.target.userData,attackDamage(type,this.balance?.level||this.round),this.balance?.level||this.round);if(a.target.userData.hp<=0)this.killNpc(a.target)}
+            else if(!a.player&&a.target.userData.alive){this.harmNpcGroup(a.target,attackDamage(type,this.balance?.level||this.round))}
           }
         }
         if(a.elapsed>=attackDuration)u.strike=null;
@@ -758,7 +761,7 @@ export function installGameplay(World) {
     this.myths = this.myths.filter((m) => m.life > 0);
     for(const hit of this.helperHits||[]){hit.delay-=dt;if(hit.delay<=0&&hit.target.userData.alive&&this.monsters.includes(hit.target))this.damageMonster(hit.target,45*(1+9*progress(this.balance?.level||this.round)),'helper');}
     this.helperHits=(this.helperHits||[]).filter(h=>h.delay>0);
-    for(const hit of this.enemyHits||[]){hit.delay-=dt;if(hit.delay<=0&&dist(hit.target.position,hit.point)<4){if(hit.player&&this.iframes===0){this.hp=Math.max(0,this.hp-hit.damage);this.iframes=.7}else if(!hit.player&&hit.target.userData.alive){hit.target.userData.hp-=shieldedDamage(hit.target.userData,hit.damage,this.balance?.level||this.round);if(hit.target.userData.hp<=0)this.killNpc(hit.target)}}}
+    for(const hit of this.enemyHits||[]){hit.delay-=dt;if(hit.delay<=0&&dist(hit.target.position,hit.point)<4){if(hit.player&&this.iframes===0){this.hp=Math.max(0,this.hp-hit.damage);this.iframes=.7}else if(!hit.player&&hit.target.userData.alive){this.harmNpcGroup(hit.target,hit.damage)}}}
     this.enemyHits=(this.enemyHits||[]).filter(h=>h.delay>0);
     this.resolveActorContacts?.();
     for (const e of this.effects) {
@@ -769,6 +772,9 @@ export function installGameplay(World) {
       if (e.life <= 0) this.scene.remove(e.mesh);
     }
     this.effects = this.effects.filter((e) => e.life > 0);
+    this.supplyTimer=(this.supplyTimer??5)-dt;
+    if(this.supplyTimer<=0){this.supplyTimer=5;this.supplyIndex ||= 0;for(let i=0;i<3;i++){const pos=supplyPosition(this.player.position,zone);this.spawnPickup(supplyTypes[this.supplyIndex++%supplyTypes.length],pos.x,pos.z)}
+      const live=this.pickups.filter(q=>q.userData.alive);for(const q of live.slice(0,Math.max(0,live.length-110))){q.userData.alive=false;this.scene.remove(q)}this.pickups=this.pickups.filter(q=>q.userData.alive);}
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
       this.spawnTimer = 4.5 + Math.random() * 3;
@@ -789,6 +795,7 @@ export function installGameplay(World) {
     if (this.hp <= 0 || this.npcDeaths >= this.npcDeathLimit)
       this.endGame(false);
   };
+  p.harmNpcGroup=function(target,amount){for(const n of this.npcs)if(n.userData.alive&&dist(n.position,target.position)<1.5){n.userData.hp-=shieldedDamage(n.userData,amount,this.balance?.level||this.round);if(n.userData.hp<=0)this.killNpc(n)}};
   p.killNpc = function (n) {
     if (!n.userData.alive) return;
     n.userData.alive = false;

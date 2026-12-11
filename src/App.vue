@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, computed } from 'vue'
+import {soloMilestones,rewardAmount} from './game/rewards.mjs'
 import { HydraWorld } from './game/HydraWorld.js'
 
 const canvas = ref(null), shell = ref(null)
@@ -10,7 +11,8 @@ const volume = ref(0.42), brightness = ref(1), musicOn = ref(true)
 const isMobile = ref(false), isFullscreen = ref(false), isPortrait = ref(false), portraitDismissed = ref(false)
 const hud = ref({ hp: 100, round: 1, time: '03:00', kills: 0, npc: '0 / 15', ammo: 24, notice: '' })
 const result = ref(''), leaderboard = ref([]), signedUser=ref(null), starting=ref(false), startError=ref('')
-let world, audio, music, raf, last = 0, sessionId='', runId='', heartbeat, matchLoop, matchSeq=0, matchBusy=false, finishing=false, awarded=new Set()
+const finishing=ref(false),rewardStatus=ref(''),rewardPending=ref(false);let rewardRequests=new Map();
+let world, audio, music, raf, last = 0, sessionId='', runId='', heartbeat, matchLoop, matchSeq=0, matchBusy=false, awarded=new Set()
 const localeNames = { en:'English', zh:'中文', ja:'日本語', el:'Ελληνικά', de:'Deutsch', fr:'Français', no:'Norsk', es:'Español', ar:'العربية' }
 const displayCopy = {
   en:{fullscreen:'Fullscreen',exit:'Exit fullscreen',rotate:'Turn your phone sideways for landscape play.',continue:'Continue in portrait'},
@@ -25,7 +27,7 @@ const displayCopy = {
 }
 const screenText = key => displayCopy[lang.value]?.[key] ?? displayCopy.en[key]
 const tr = (key) => key==='versusNotice' ? ({en:'Versus entry costs 15 tokens · 1st earns 20 · 2nd/3rd earn 15.',zh:'机器对战入场费15代币 · 第1名得20 · 第2/3名得15。',ja:'参加費15トークン · 1位は20 · 2位/3位は15トークン。',el:'Είσοδος 15 μάρκες · 1η θέση 20 · 2η/3η θέση 15.',de:'Eintritt 15 Token · Platz 1 erhält 20 · Platz 2/3 erhält 15.',fr:'Entrée 15 jetons · 1re place : 20 · 2e/3e : 15.',no:'Inngang 15 tokens · 1. plass får 20 · 2./3. plass får 15.',es:'Entrada 15 fichas · 1.º recibe 20 · 2.º/3.º reciben 15.',ar:'الدخول 15 رمزًا · المركز الأول 20 · الثاني/الثالث 15.'}[lang.value] ?? '15 tokens to enter · rank 1 earns 20 · ranks 2/3 earn 15.') : ({
-  en:{title:'HYDRA / FIELD NOTES',subtitle:'The lake has learned to look back.',solo:'Solo expedition',versus:'Versus machine · 10 min',settings:'Settings',practice:'No entry fee · 10 tokens each 35 cleared rounds',soloCap:'Solo rooms · 35 active games maximum',versusNotice:'Versus entry costs 15 tokens · 1st earns 20 · 2nd/3rd earn 15.',intro:'Hold the outer forest. Keep the rescue line alive. The water is not empty.',start:'Enter the basin',pause:'Pause',resume:'Return to battle',restart:'New expedition',menu:'Return to menu',hp:'VITALS',round:'ROUND',rescued:'RESCUE LINE',kills:'THREATS DOWN',sound:'Music volume',brightness:'Scene brightness',language:'Language',music:'Battle score',on:'Playing',off:'Paused',lose:'The basin took the field.',win:'The basin is held.',versusResult:'Field standings',you:'You',place:'Place',finish:'Finish round',summon:'Summon a myth',ammo:'Arrow / bolt supply',rescue:'Rescued',move:'WASD move · mouse aim · 1/2/3 weapon · click shoot · Space jump · R dash · Q turn · M guardian · P pause',mobile:'Left side: move · right side: look · buttons: attack / jump',close:'Close'},
+  en:{title:'HYDRA / FIELD NOTES',subtitle:'The lake has learned to look back.',solo:'Solo expedition',versus:'Versus machine · 10 min',settings:'Settings',practice:'No entry fee · 10 tokens at 35 / 70 · 15 at 100 · one full completion daily',soloCap:'Solo rooms · 35 active games maximum',versusNotice:'Versus entry costs 15 tokens · 1st earns 20 · 2nd/3rd earn 15.',intro:'Hold the outer forest. Keep the rescue line alive. The water is not empty.',start:'Enter the basin',pause:'Pause',resume:'Return to battle',restart:'New expedition',menu:'Return to menu',hp:'VITALS',round:'ROUND',rescued:'RESCUE LINE',kills:'THREATS DOWN',sound:'Music volume',brightness:'Scene brightness',language:'Language',music:'Battle score',on:'Playing',off:'Paused',lose:'The basin took the field.',win:'The basin is held.',versusResult:'Field standings',you:'You',place:'Place',finish:'Finish round',summon:'Summon a myth',ammo:'Arrow / bolt supply',rescue:'Rescued',move:'WASD move · mouse aim · 1/2/3 weapon · click shoot · Space jump · R dash · Q turn · M guardian · P pause',mobile:'Left side: move · right side: look · buttons: attack / jump',close:'Close'},
   zh:{title:'九首湖 / 前线记录',subtitle:'湖面学会了回望。',solo:'单人远征',versus:'机器对战 · 10分钟',settings:'设置',practice:'无入场费 · 每通过35轮获得10代币',soloCap:'单人房间 · 最多同时35场',versusNotice:'机器对战入场费为15代币，排名奖励尚未开放。',intro:'守住外林，护住救援线。湖水之下并非空无一物。',start:'进入湖盆',pause:'已暂停',resume:'返回战场',restart:'新远征',menu:'返回菜单',hp:'生命',round:'轮次',rescued:'救援线',kills:'击退威胁',sound:'音乐音量',brightness:'场景亮度',language:'语言',music:'战斗音乐',on:'播放中',off:'已暂停',lose:'湖盆吞没了前线。',win:'前线守住了。',versusResult:'战场排名',you:'你',place:'名次',finish:'完成本轮',summon:'召唤神话生物',ammo:'箭矢 / 弹药',rescue:'已救援',move:'WASD移动 · 鼠标视角 · 点击锁定 · 1/2/3武器 · 空格跳跃 · P暂停',mobile:'左侧移动 · 右侧转视角 · 按钮攻击 / 跳跃',close:'关闭'},
   ja:{title:'ハイドラ / 野帳',subtitle:'湖がこちらを見返すようになった。',solo:'ソロ遠征',versus:'マシン対戦 · 10分',settings:'設定',practice:'参加費なし · 35ラウンド突破ごとに10トークン',soloCap:'ソロルーム · 同時最大35ゲーム',versusNotice:'マシン対戦は参加費15トークンです。順位報酬はまだ利用できません。',intro:'森の外縁を守れ。救助隊を守れ。水面の下は空ではない。',start:'湖盆へ入る',pause:'一時停止',resume:'戦場へ戻る',restart:'新たな遠征',menu:'メニューへ',hp:'体力',round:'ラウンド',rescued:'救助ライン',kills:'撃退数',sound:'音量',brightness:'画面の明るさ',language:'言語',music:'戦闘音楽',on:'再生中',off:'停止中',lose:'湖盆に前線を奪われた。',win:'前線を守り抜いた。',versusResult:'戦績',you:'あなた',place:'順位',finish:'ラウンド終了',summon:'神話を召喚',ammo:'矢 / 弾薬',rescue:'救助',move:'WASD移動 · マウス視点 · クリックでロック · 1/2/3武器 · Spaceジャンプ · P一時停止',mobile:'左側で移動 · 右側で視点 · ボタンで攻撃 / ジャンプ',close:'閉じる'},
   el:{title:'ΥΔΡΑ / ΗΜΕΡΟΛΟΓΙΟ ΠΕΔΙΟΥ',subtitle:'Η λίμνη έμαθε να κοιτάζει πίσω.',solo:'Ατομική αποστολή',versus:'Αντίπαλος μηχανή · 10 λεπτά',settings:'Ρυθμίσεις',practice:'Χωρίς είσοδο · 10 μάρκες ανά 35 γύρους',soloCap:'Έως 35 ενεργά ατομικά παιχνίδια',versusNotice:'Η είσοδος κοστίζει 15 μάρκες. Τα έπαθλα κατάταξης δεν είναι ακόμη διαθέσιμα.',intro:'Κρατήστε το δάσος. Προστατέψτε τη γραμμή διάσωσης.',start:'Είσοδος στη λεκάνη',pause:'Παύση',resume:'Επιστροφή στη μάχη',restart:'Νέα αποστολή',menu:'Μενού',hp:'ΖΩΗ',round:'ΓΥΡΟΣ',rescued:'ΔΙΑΣΩΣΕΙΣ',kills:'ΑΠΕΙΛΕΣ',sound:'Ένταση μουσικής',brightness:'Φωτεινότητα σκηνής',language:'Γλώσσα',music:'Μουσική μάχης',on:'Παίζει',off:'Σε παύση',lose:'Η λίμνη κατέλαβε το πεδίο.',win:'Το πεδίο κρατήθηκε.',versusResult:'Κατάταξη πεδίου',you:'Εσύ',place:'Θέση',finish:'Τέλος γύρου',summon:'Κάλεσε μύθο',ammo:'Βέλη / πυρομαχικά',rescue:'Διάσωση',move:'WASD κίνηση · ποντίκι θέαση · κλικ κλείδωμα · 1/2/3 όπλο · Space άλμα · P παύση',mobile:'Αριστερά κίνηση · δεξιά θέαση · κουμπιά επίθεση / άλμα',close:'Κλείσιμο'},
@@ -41,13 +43,17 @@ function updateHud(next) {
   if (music) music.playbackRate = musicOn.value && (hud.value.hp <= (hud.value.maxHp||1000)*.15 || (hud.value.npcDeaths ?? 0) >= (hud.value.npcDeathLimit||96)-2) ? 1.75 : 1
   if(mode.value==='solo-playing'&&runId&&Number.isInteger(next.round)){
     const milestone=next.round-1
-    if([35,70].includes(milestone)&&!awarded.has(milestone)){
-      awarded.add(milestone)
-      fetch('/api/economy/reward',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId,milestone})})
-        .then(async r=>{const d=await r.json().catch(()=>({}));if(r.ok)updateHud({notice:`${milestone} rounds cleared · 10 tokens credited`});else if(r.status!==401)updateHud({notice:d.error||'Reward pending account check'})}).catch(()=>{})
-    }
+    if(soloMilestones.includes(milestone))claimMilestone(milestone).catch(()=>{})
   }
 }
+async function claimMilestone(milestone){
+ if(awarded.has(milestone))return true;
+ if(rewardRequests.has(milestone))return rewardRequests.get(milestone);
+ const id=runId;
+ const promise=(async()=>{try{const response=await fetch('/api/economy/reward',{signal:AbortSignal.timeout(20000),method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId:id,milestone})});const data=await response.json();if(response.status===401){rewardStatus.value='Sign in before starting a run to earn tokens';return true}if(!response.ok)throw new Error(data.error||'Reward pending');awarded.add(milestone);rewardStatus.value=`${milestone} rounds cleared · ${data.amount??rewardAmount(milestone)} tokens credited`;updateHud({notice:rewardStatus.value});return true}catch(error){rewardPending.value=true;rewardStatus.value=error.message||'Reward pending · retry below';return false}finally{rewardRequests.delete(milestone)}})();rewardRequests.set(milestone,promise);return promise;
+}
+async function settleSoloRewards(cleared){let ok=true;for(const m of soloMilestones)if(cleared>=m&&!await claimMilestone(m))ok=false;rewardPending.value=!ok;return ok;}
+async function retryRewards(){if(await settleSoloRewards(hud.value.clearedRounds||0)){if(sessionId){const id=sessionId;sessionId='';fetch('/api/solo-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}).catch(()=>{})}}}
 let initialVersusState=null;
 let heartbeatBusy=false, heartbeatFailures=0;
 async function sendHeartbeat(){
@@ -72,17 +78,18 @@ async function start(which = 'solo') {
   starting.value=true;startError.value=''
   try {
   if(isMobile.value&&!document.fullscreenElement) enterImmersive()
-  runId=crypto.randomUUID();awarded=new Set();matchSeq=0;finishing=false
+  runId=crypto.randomUUID();awarded=new Set();rewardRequests=new Map();rewardStatus.value='';rewardPending.value=false;matchSeq=0;finishing.value=false
   initialVersusState=null;
   if(which==='solo'){
     sessionId=runId
     const response=await fetch('/api/solo-sessions/start',{signal:AbortSignal.timeout(20000),method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})})
-    if(!response.ok){const data=await response.json().catch(()=>({}));startError.value=data.error||'Could not start the expedition. Please try again.';updateHud({notice:startError.value});return}
+    if(!response.ok){sessionId='';const data=await response.json().catch(()=>({}));startError.value=data.error||'Could not start the expedition. Please try again.';updateHud({notice:startError.value});return}
+    const startData=await response.json();if(startData.user)signedUser.value=startData.user;
     clearInterval(heartbeat);heartbeat=setInterval(sendHeartbeat,30000)
   } else {
     const response=await fetch('/api/versus/start',{signal:AbortSignal.timeout(20000),method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId})})
     if(!response.ok){const data=await response.json().catch(()=>({}));startError.value=data.error||'Sign in and keep 15 tokens available to enter';updateHud({notice:startError.value});return}
-    initialVersusState=(await response.json()).state;
+    const startData=await response.json();initialVersusState=startData.state;if(startData.user)signedUser.value=startData.user;
   }
   mode.value = which === 'solo' ? 'solo-playing' : 'versus-playing'; result.value = ''; leaderboard.value = []
   world?.dispose(); world = new HydraWorld(canvas.value, { onUpdate:updateHud, onEnd:finishGame, onAudio:ensureMusic, brightness:brightness.value })
@@ -102,21 +109,25 @@ async function sendVersusInput() {
 }
 async function finishGame(data) {
   stopFire();
-  if(sessionId){fetch('/api/solo-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sessionId})}).catch(()=>{});sessionId='';clearInterval(heartbeat)}
   if(mode.value==='versus-playing'){
-    if(finishing)return
-    finishing=true;clearInterval(matchLoop)
+    if(finishing.value)return
+    finishing.value=true;clearInterval(matchLoop)
     try{
       const response=await fetch('/api/versus/finish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId})})
       const data=await response.json().catch(()=>({}))
-      if(!response.ok){leaderboard.value=[];result.value=tr('lose')+' · '+(data.error||'The match result could not be verified.');mode.value='result';return}
+      if(!response.ok){leaderboard.value=[];result.value=tr('lose')+' · '+(data.error||'The match result could not be verified.');mode.value='result';finishing.value=false;return}
       leaderboard.value=data.standings||[]
       result.value=data.rank===1?`1st place · ${data.reward||0} tokens earned`:data.rank<=3?`${data.rank}${data.rank===2?'nd':'rd'} place · ${data.reward||0} tokens earned`:'Match complete · no prize this time'
-      mode.value='result'
-    }catch{leaderboard.value=[];result.value=tr('lose')+' · Match result could not be verified.';mode.value='result'}
+      mode.value='result';finishing.value=false
+    }catch{leaderboard.value=[];result.value=tr('lose')+' · Match result could not be verified.';mode.value='result';finishing.value=false}
     return
   }
-  mode.value='result';result.value=data.won?tr('win'):tr('lose');leaderboard.value=[]
+  if(finishing.value)return;finishing.value=true;clearInterval(heartbeat);
+  const cleared=data.won?100:Math.max(0,(data.round||hud.value.round)-1);hud.value={...hud.value,clearedRounds:cleared};
+  mode.value='result';result.value=(signedUser.value?.username||'Guest')+' · '+(data.won?tr('win'):tr('lose'));leaderboard.value=[{name:signedUser.value?.username||'Guest',score:cleared+' rounds cleared · '+(data.kills||0)+' monsters defeated'}];
+  const credited=await settleSoloRewards(cleared);
+  if(credited&&sessionId){const id=sessionId;sessionId='';fetch('/api/solo-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}).catch(()=>{})}
+  finishing.value=false;
 }
 function ensureMusic() { if (!music && audio) { music=new Audio('/Crown_of_the_Fallen_Titan.mp3'); music.loop=true; music.volume=volume.value } }
 function toggleMusic() { musicOn.value=!musicOn.value; ensureMusic(); if(musicOn.value){if(music)music.playbackRate=(hud.value.hp<=(hud.value.maxHp||1000)*.15||(hud.value.npcDeaths??0)>=(hud.value.npcDeathLimit||96)-2)?1.75:1;music?.play().catch(()=>{})}else music?.pause() }
@@ -138,7 +149,7 @@ onBeforeUnmount(()=>{stopFire();window.removeEventListener('blur',stopFire);wind
 <template>
   <main ref="shell" :class="{touch:useTouch,playing:mode.endsWith('playing')||mode==='paused'}" class="shell" :dir="lang==='ar'?'rtl':'ltr'">
     <header class="topbar"><a class="brand" href="https://balagan.live"><img src="/hydra.svg" alt=""/><span>HYDRA—BIT</span></a><div class="top-actions"><button class="icon-button" @click="controlsOpen=!controlsOpen">Controls</button><button v-if="mode==='solo-playing'" class="icon-button" @click="pause">Ⅱ Pause</button><a class="icon-button" href="https://balagan.live/">← Balagan</a><span class="live-mark"><i></i> FIELD 07 · BASIN</span><a class="icon-button sign-in" href="/auth/start?next=%2F">{{signedUser ? 'SIGNED IN · '+signedUser.username : 'BALAGAN SIGN IN ↗'}}</a><button class="icon-button" @click="toggleFullscreen">⛶ <span>{{screenText(isFullscreen?'exit':'fullscreen')}}</span></button><button class="icon-button" @click="settingsOpen=!settingsOpen">☷ <span>{{tr('settings')}}</span></button></div></header>
-    <section class="hero"><div class="hero-copy"><p class="eyebrow">NORTH BASIN · RESCUE OPERATION</p><h1>{{tr('title')}}</h1><p class="subtitle">{{tr('subtitle')}}</p><p class="intro">{{tr('intro')}}</p><div class="actions"><button class="primary" @click="start('solo')" :disabled="starting">{{starting?'Starting…':tr('solo')}}</button><button class="secondary" @click="start('versus')" :disabled="starting">{{tr('versus')}}</button></div><p v-if="startError" role="alert" style="color:#ffb4a4">{{startError}}</p><div class="economy-cards"><div class="economy-card solo"><span>SOLO EXPEDITION</span><strong>FREE ENTRY</strong><b>+10 tokens / 35 cleared rounds</b><small>Up to 35 simultaneous solo games</small></div><div class="economy-card ranked"><span>VERSUS MACHINE</span><strong>15 TOKENS TO ENTER</strong><b>1st: +20 · 2nd / 3rd: +15 tokens</b><small>10-minute match · no pausing</small></div></div></div><div class="field-frame"><canvas ref="canvas" @click="fullscreen"></canvas><div class="frame-label">BASIN / 42° 18′ N</div><div class="round-stamp">{{String(hud.round).padStart(2,'0')}}<small>{{tr('round')}}</small></div></div></section>
+    <section class="hero"><div class="hero-copy"><p class="eyebrow">NORTH BASIN · RESCUE OPERATION</p><h1>{{tr('title')}}</h1><p class="subtitle">{{tr('subtitle')}}</p><p class="intro">{{tr('intro')}}</p><div class="actions"><button class="primary" @click="start('solo')" :disabled="starting">{{starting?'Starting…':tr('solo')}}</button><button class="secondary" @click="start('versus')" :disabled="starting">{{tr('versus')}}</button></div><p v-if="startError" role="alert" style="color:#ffb4a4">{{startError}}</p><div class="economy-cards"><div class="economy-card solo"><span>SOLO EXPEDITION</span><strong>FREE ENTRY</strong><b>+10 at round 35 · +10 at 70 · +15 at 100</b><small>One full 100-round win daily · 35 active games maximum</small></div><div class="economy-card ranked"><span>VERSUS MACHINE</span><strong>15 TOKENS TO ENTER</strong><b>1st: +20 · 2nd / 3rd: +15 tokens</b><small>10-minute match · no pausing</small></div></div></div><div class="field-frame"><canvas ref="canvas" @click="fullscreen"></canvas><div class="frame-label">BASIN / 42° 18′ N</div><div class="round-stamp">{{String(hud.round).padStart(2,'0')}}<small>{{tr('round')}}</small></div></div></section>
     <section class="playfield" v-if="mode==='solo-playing'||mode==='versus-playing'"><div class="hud-grid"><div><small>{{tr('hp')}}</small><b>{{hud.hp}} / {{hud.maxHp||1000}}</b><span class="meter"><i :style="{width:Math.max(0,Math.min(100,hud.hp/(hud.maxHp||1000)*100))+'%'}"></i></span></div><div><small>{{tr('round')}}</small><b>{{hud.round}}</b></div><div><small>{{tr('rescued')}}</small><b>{{hud.npc}}</b></div><div><small>{{tr('kills')}}</small><b>{{hud.kills}}</b></div><div><small>TIME</small><b>{{hud.time}}</b></div></div><p class="controls">{{tr('move')}}</p><div v-if="useTouch" class="movement-pad"><div class="move-wheel" role="application" aria-label="Movement wheel" @pointerdown="wheel" @pointermove="e=>{if(e.buttons)wheel(e)}" @pointerup="releaseWheel" @pointercancel="releaseWheel">✥</div><div class="movement-buttons"><button @click="world?.command('auto')">Auto {{hud.autoRun?'ON':'OFF'}}</button><button @click="world?.command('dash')">Dash</button><button @click="world?.command('fallback')">Fall back</button><button @click="world?.command('jump')">Jump</button><button @click="world?.command('turn')">Turn 180°</button></div></div><button class="fullscreen-fab" @click="toggleFullscreen" :aria-label="screenText(isFullscreen?'exit':'fullscreen')">⛶ {{screenText(isFullscreen?'exit':'fullscreen')}}</button><button v-if="mode==='solo-playing'" class="pause-fab" @click="pause">Ⅱ {{tr('pause')}}</button><div class="weapon-controls"><button @pointerdown="e=>holdFire('gun',e)" @pointerup="stopFire" @pointercancel="stopFire" @lostpointercapture="stopFire">Gun {{useTouch?'':'[I]'}} · {{hud.ammoCounts?.[0]??0}}</button><button @click="world?.command('myth')" :disabled="!hud.summonReady">Myth {{useTouch?'':'[M]'}} {{hud.summonReady?'READY':'· earn quota'}}</button><button @pointerdown="e=>holdFire('magic',e)" @pointerup="stopFire" @pointercancel="stopFire" @lostpointercapture="stopFire">Magic {{useTouch?'':'[J]'}} · {{hud.ammoCounts?.[2]??0}}</button><button @pointerdown="e=>holdFire('bow',e)" @pointerup="stopFire" @pointercancel="stopFire" @lostpointercapture="stopFire">Bow {{useTouch?'':'[K]'}} · {{hud.ammoCounts?.[1]??0}}</button><button @click="world?.command('potion')" :disabled="!hud.potions">Potion {{useTouch?'':'[P]'}} · {{hud.potions||0}}</button><button @click="world?.command('shield')" :disabled="!hud.shields">Shield {{useTouch?'':'[O]'}} · {{hud.shields||0}}<small v-if="hud.nextShield">Next: {{hud.nextShield}}</small></button><button v-if="!useTouch" @click="world?.command('auto')">Auto-run {{hud.autoRun?'ON':'OFF'}}</button></div>
 <div class="control-guide" :class="{expanded:controlsOpen}">{{useTouch?'Move with the left wheel · drag the scene to aim · hold a weapon button to fire':controlsOpen?'WASD / arrows move · Q turn · E fall back · R dash · F jump · I gun · K bow · J magic · M myth · P potion · O shield · Esc pause solo':'WASD / arrows move · hold I / K / J to fire · Controls shows all keys'}}</div>
 <svg v-if="hud.map" class="minimap" viewBox="-180 -180 360 360" aria-label="Safe zone, travellers and enemies map"><rect x="-180" y="-180" width="360" height="360" fill="#142a25"/><circle v-if="hud.map.zone" :cx="hud.map.zone.x" :cy="hud.map.zone.z" :r="hud.map.zone.radius" fill="#3e785e55" stroke="#7befe6" stroke-width="3"/><circle v-for="(n,i) in hud.map.npcs" :key="'n'+i" :cx="n.x" :cy="n.z" r="4" :fill="n.hp<(hud.npcMaxHp||2000)?'#ffbf57':'#eff8ee'"/><circle v-for="(m,i) in hud.map.monsters" :key="'m'+i" :cx="m.x" :cy="m.z" r="5" fill="#ff645d"/><g :transform="`translate(${hud.map.player.x} ${hud.map.player.z}) rotate(${-hud.map.player.yaw*180/Math.PI})`"><path d="M0 -12 L-7 8 L0 4 L7 8Z" fill="#76c9ff"/></g></svg><div class="map-legend">▲ You · white NPC · amber injured · red enemy · cyan boundary</div>
@@ -146,7 +157,7 @@ onBeforeUnmount(()=>{stopFire();window.removeEventListener('blur',stopFire);wind
     <section class="rotate-hint" v-if="isMobile&&isPortrait&&!portraitDismissed"><div><span class="rotate-icon">↻</span><p>{{screenText('rotate')}}</p><button class="primary" @click="enterImmersive">{{screenText('fullscreen')}}</button><button class="secondary" @click="portraitDismissed=true">{{screenText('continue')}}</button></div></section>
     <section class="modal-wrap" v-if="settingsOpen"><div class="modal"><button class="close" @click="settingsOpen=false">×</button><p class="eyebrow">FIELD SETTINGS</p><h2>{{tr('settings')}}</h2><label>Control layout<select v-model="inputMode"><option value="auto">Automatic</option><option value="desktop">Desktop</option><option value="touch">Touch / mobile</option></select></label><label>{{tr('language')}}<select v-model="lang"><option v-for="(name,code) in localeNames" :key="code" :value="code">{{name}}</option></select></label><label>{{tr('sound')}} <output>{{Math.round(volume*100)}}%</output><input v-model.number="volume" type="range" min="0" max="1" step="0.01" @input="changeVolume"/></label><button class="toggle" @click="toggleMusic">♫ {{tr('music')}} · {{musicOn?tr('on'):tr('off')}}</button><label>{{tr('brightness')}} <output>{{Math.round(brightness*100)}}%</output><input v-model.number="brightness" type="range" min="0.65" max="1.25" step="0.01" @input="applyBrightness"/></label></div></section>
     <section class="modal-wrap" v-if="mode==='paused'"><div class="modal pause-card"><p class="eyebrow">FIELD HOLD</p><h2>{{tr('pause')}}</h2><button class="primary" @click="resume">{{tr('resume')}}</button><button class="secondary" @click="mode='menu';world?.dispose()">{{tr('menu')}}</button></div></section>
-    <section class="modal-wrap" v-if="mode==='result'"><div class="modal pause-card"><p class="eyebrow">{{mode==='result'?tr('versusResult'):''}}</p><h2>{{result}}</h2><ol v-if="leaderboard.length"><li v-for="(row,i) in leaderboard" :key="i">{{i+1}}. {{row.name}} <b>{{row.score}}</b></li></ol><button class="primary" @click="start('solo')">{{tr('restart')}}</button><button class="secondary" @click="mode='menu'">{{tr('menu')}}</button></div></section>
+    <section class="modal-wrap" v-if="mode==='result'"><div class="modal pause-card"><p class="eyebrow">{{mode==='result'?tr('versusResult'):''}}</p><h2>{{result}}</h2><ol v-if="leaderboard.length"><li v-for="(row,i) in leaderboard" :key="i">{{i+1}}. {{row.name}} <b>{{row.score}}</b></li></ol><p v-if="rewardStatus">{{rewardStatus}}</p><button v-if="rewardPending" class="primary" @click="retryRewards">Retry pending rewards</button><button class="primary" :disabled="finishing||rewardPending" @click="start('solo')">{{tr('restart')}}</button><button class="secondary" @click="mode='menu'">{{tr('menu')}}</button></div></section>
     <footer><span>HYDRA—BIT / NORTH BASIN DIVISION</span><span>SOLO 35 SIMULTANEOUS · VS MACHINE OPEN</span></footer>
   </main>
 </template>

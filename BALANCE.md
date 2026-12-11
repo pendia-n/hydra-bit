@@ -11,3 +11,10 @@ Player HP 1,000 to 100,000; NPC HP 2,000 to 3,300. NPC population 100 to 50. All
 Implementation defaults for unspecified endpoints: solo duration 180 to 300 seconds; monster speed 1 to 1.5 times its species speed; NPC speed 1 to 1.35 times its base movement. HVM remains 10 minutes and chooses one shared difficulty profile uniformly from levels 50 through 100. Healing restores 50% NPC max HP / 30% player max HP, capped at max. Myth helper damage scales with level; its 72-second lifetime is unchanged.
 
 Economy unchanged: solo free, 10 tokens per 35 cleared rounds, maximum 35 active solo games; HVM entry 15, first 20, second/third 15. Reward elapsed-time checks account for the longer solo rounds.
+
+## Rescue and rewards update
+NPC retreat always prioritizes entering the safe zone; only blocker avoidance adds a lateral detour outside it. Inside, threat repulsion and local separation disperse crowds. Monsters retain one living NPC target until provoked by the player. Nearby NPCs within 1.5 metres share a strike.
+
+Solo starts with 24 bullet caches, 20 arrow caches and 24 shields, plus healing. Each bullet cache gives 30 rounds, each arrow cache 14 arrows. Three supplies replenish every five seconds near the player inside the safe boundary, capped at 110 live pickups. Ranked starts with 90 supplies and uses the same replenishment.
+
+Rewards: +10 at 35 cleared rounds, +10 at 70, +15 at 100. A full solo run earns 35 tokens. Failed attempts can restart, but an account can complete only one 100-round run per hub day (00:05 UTC+3 reset). Rewards bind to the account that started the run and existing wallet entry; retries are idempotent. Authenticated usernames appear in results.

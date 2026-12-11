@@ -1,3 +1,4 @@
+import {soloMilestones,rewardAmount,rewardDay} from '../src/game/rewards.mjs';
 import {roundStats} from '../src/game/balance.mjs';
 import {createMatch,stepMatch,matchResult,publicMatch} from './versus-simulation.mjs';
 const json = (body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}})
@@ -34,6 +35,8 @@ export class SoloSessionRegistry {
       state.storage.sql.exec('CREATE TABLE IF NOT EXISTS active_solo (id TEXT PRIMARY KEY, touched INTEGER NOT NULL, started INTEGER NOT NULL DEFAULT 0, awarded INTEGER NOT NULL DEFAULT 0)')
       try{state.storage.sql.exec('ALTER TABLE active_solo ADD COLUMN started INTEGER NOT NULL DEFAULT 0')}catch{}
       try{state.storage.sql.exec('ALTER TABLE active_solo ADD COLUMN awarded INTEGER NOT NULL DEFAULT 0')}catch{}
+      try{state.storage.sql.exec('ALTER TABLE active_solo ADD COLUMN user_id TEXT')}catch{}
+      state.storage.sql.exec('CREATE TABLE IF NOT EXISTS solo_completed_days(user_id TEXT NOT NULL,day INTEGER NOT NULL,run_id TEXT NOT NULL,PRIMARY KEY(user_id,day))')
     })
   }
   async fetch(request) {
@@ -43,12 +46,14 @@ export class SoloSessionRegistry {
     const now=Date.now(), stale=now-120000
     this.state.storage.sql.exec('DELETE FROM active_solo WHERE touched < ?',now-86400000)
     if(body.action==='start'){
+      if(body.userId&&this.state.storage.sql.exec('SELECT 1 FROM solo_completed_days WHERE user_id=? AND day=?',body.userId,rewardDay(now)).toArray().length)return json({error:'You have completed today’s 100-round solo expedition. Return after 00:05 UTC+3.'},429);
+      if(body.userId&&this.state.storage.sql.exec('SELECT 1 FROM active_solo WHERE user_id=? AND id!=? AND touched>=?',body.userId,body.id,stale).toArray().length)return json({error:'Finish or leave your active solo expedition before starting another.'},409);
       const current=this.state.storage.sql.exec('SELECT id,touched FROM active_solo WHERE id=?',body.id).toArray()
       if((!current.length||current[0].touched<stale)&&this.state.storage.sql.exec('SELECT COUNT(*) AS count FROM active_solo WHERE touched>=?',stale).toArray()[0].count>=35)return json({error:'All 35 solo expeditions are occupied. Try again shortly.'},429);
       if(!current.length){
         const count=this.state.storage.sql.exec('SELECT COUNT(*) AS count FROM active_solo WHERE touched >= ?',stale).toArray()[0]?.count??0
         if(count>=35)return json({error:'All 35 solo expeditions are occupied. Try again shortly.',active:count,limit:35},429)
-        this.state.storage.sql.exec('INSERT INTO active_solo(id,touched,started,awarded) VALUES(?,?,?,0)',body.id,now,now)
+        this.state.storage.sql.exec('INSERT INTO active_solo(id,touched,started,awarded,user_id) VALUES(?,?,?,0,?)',body.id,now,now,body.userId||null)
       }else this.state.storage.sql.exec('UPDATE active_solo SET touched=? WHERE id=?',now,body.id)
       return json({ok:true,active:this.state.storage.sql.exec('SELECT COUNT(*) AS count FROM active_solo WHERE touched >= ?',stale).toArray()[0].count,limit:35})
     }
@@ -59,11 +64,18 @@ export class SoloSessionRegistry {
       return json({ok:result.rowsWritten>0})
     }
     if(body.action==='reward'){
-      if(![35,70].includes(body.milestone))return json({error:'milestone'},400)
-      const row=this.state.storage.sql.exec('SELECT started,awarded FROM active_solo WHERE id=?',body.id).toArray()[0]
+      if(!soloMilestones.includes(body.milestone))return json({error:'milestone'},400)
+      const row=this.state.storage.sql.exec('SELECT started,awarded,user_id FROM active_solo WHERE id=?',body.id).toArray()[0]
       if(!row||now-row.started<Array.from({length:body.milestone},(_,i)=>roundStats(i+1).duration*1000).reduce((a,b)=>a+b,0))return json({error:'not-earned'},409)
-      const bit=body.milestone===35?1:2
+      if(!row.user_id&&body.userId&&body.legacyOwnerVerified)this.state.storage.sql.exec('UPDATE active_solo SET user_id=? WHERE id=?',body.userId,body.id);
+      if(!body.userId||(row.user_id&&row.user_id!==body.userId)||!row.user_id&&!body.legacyOwnerVerified)return json({error:'run-owner'},403);
+      const bit=body.milestone===35?1:body.milestone===70?2:4
       if(row.awarded&bit)return json({ok:true,duplicate:true})
+      if(body.milestone===100){
+       const day=rewardDay(now),completed=this.state.storage.sql.exec('SELECT run_id FROM solo_completed_days WHERE user_id=? AND day=?',body.userId,day).toArray()[0];
+       if(completed&&completed.run_id!==body.id)return json({error:'daily-completion-limit'},409);
+       this.state.storage.sql.exec('INSERT OR IGNORE INTO solo_completed_days(user_id,day,run_id) VALUES(?,?,?)',body.userId,day,body.id);
+      }
       this.state.storage.sql.exec('UPDATE active_solo SET awarded=awarded|? WHERE id=?',bit,body.id)
       return json({ok:true})
     }
@@ -84,12 +96,12 @@ export class VersusMatchRegistry {
   const now=Date.now();let row=this.state.storage.sql.exec('SELECT * FROM versus_v2 WHERE id=?',body.id).toArray()[0];
   if(row&&row.user_id!==body.userId)return json({error:'match-owner'},403);
   if(body.action==='start'){
-   if(!row){const simulation=createMatch(now);this.state.storage.sql.exec('INSERT INTO versus_v2(id,user_id,started,touched,seq,simulation) VALUES(?,?,?,?,0,?)',body.id,body.userId,now,now,JSON.stringify(simulation));row={started:now,simulation:JSON.stringify(simulation)}}
+   if(!row){const simulation=createMatch(now);simulation.username=body.username||'Guest';this.state.storage.sql.exec('INSERT INTO versus_v2(id,user_id,started,touched,seq,simulation) VALUES(?,?,?,?,0,?)',body.id,body.userId,now,now,JSON.stringify(simulation));row={started:now,simulation:JSON.stringify(simulation)}}
    return json({ok:true,started:row.started,state:publicMatch(JSON.parse(row.simulation))});
   }
   if(!row)return json({error:'match-not-found'},404);
   if(row.result)return json(JSON.parse(row.result));
-  const sim=JSON.parse(row.simulation);
+  const sim=JSON.parse(row.simulation);if(body.username)sim.username=body.username;
   if(body.action==='step'){
    if(!Number.isSafeInteger(body.seq)||body.seq<=row.seq)return json({error:'sequence'},409);
    stepMatch(sim,body,Math.max(0,(now-row.touched)/1000));
@@ -116,9 +128,10 @@ export default {
       const action=url.pathname.split('/').at(-1)
       if(!['start','heartbeat','end'].includes(action))return json({error:'route'},404)
       const body=await request.json().catch(()=>({}))
+      const user=action==='start'?await gameUser(request,env):null;
       const id=env.SOLO_SESSIONS.idFromName('hydra-solo-cap')
-      const response=await env.SOLO_SESSIONS.get(id).fetch('https://sessions/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,action})})
-      if(action==='start'&&response.ok){const user=await gameUser(request,env);if(user?.id){const paid=await wallet(env,'/entry',{userId:user.id,game:'hydra-bit-solo',runId:body.id});if(!paid.ok)return paid}}
+      const response=await env.SOLO_SESSIONS.get(id).fetch('https://sessions/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,action,userId:user?.id||null})})
+      if(action==='start'&&response.ok){if(user?.id){const paid=await wallet(env,'/entry',{userId:user.id,game:'hydra-bit-solo',runId:body.id});if(!paid.ok){await env.SOLO_SESSIONS.get(id).fetch('https://sessions/end',{method:'POST',body:JSON.stringify({id:body.id,action:'end'})});return paid}}return json({...await response.json(),user:user?{id:user.id,username:user.username}:null})}
       return response
     }
     if(url.pathname.startsWith('/api/versus/')){
@@ -132,28 +145,10 @@ export default {
         const paid=await wallet(env,'/entry',{userId:user.id,game:GAME,runId:data.runId});if(!paid.ok)return paid
       }
       const payload=action==='step'
-        ?{id:data.runId,userId:user.id,action,seq:data.seq,keys:data.keys,yaw:data.yaw,pitch:data.pitch,weapon:data.weapon,shotIds:data.shotIds,actions:data.actions,touchMove:data.touchMove,autoRun:data.autoRun}
-        :{id:data.runId,userId:user.id,action}
+        ?{id:data.runId,userId:user.id,username:user.username,action,seq:data.seq,keys:data.keys,yaw:data.yaw,pitch:data.pitch,weapon:data.weapon,shotIds:data.shotIds,actions:data.actions,touchMove:data.touchMove,autoRun:data.autoRun}
+        :{id:data.runId,userId:user.id,username:user.username,action}
       const response=await stub.fetch('https://versus/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
-      if(action!=='finish'||!response.ok)return response
-      const outcome=await response.json()
-      if(outcome.rank<=3){const reward=await wallet(env,'/hydra-versus-reward',{userId:user.id,game:GAME,runId:data.runId,rank:outcome.rank});if(reward.ok)outcome.reward=(await reward.json()).amount??0}
-      return json(outcome)
-    }
-    if(url.pathname.startsWith('/api/versus/')){
-      if(request.method!=='POST')return json({error:'method'},405)
-      const action=url.pathname.split('/').at(-1)
-      if(!['start','step','finish'].includes(action))return json({error:'route'},404)
-      const user=await gameUser(request,env);if(!user?.id)return json({error:'Sign in to enter a ranked match.'},401)
-      const data=await request.json().catch(()=>({}));if(typeof data.runId!=='string'||!uuid.test(data.runId))return json({error:'run'},400)
-      const stub=env.VERSUS_MATCHES.get(env.VERSUS_MATCHES.idFromName(data.runId))
-      if(action==='start'){
-        const paid=await wallet(env,'/entry',{userId:user.id,game:GAME,runId:data.runId});if(!paid.ok)return paid
-      }
-      const payload=action==='step'
-        ?{id:data.runId,userId:user.id,action,seq:data.seq,keys:data.keys,yaw:data.yaw,pitch:data.pitch,shotIds:data.shotIds}
-        :{id:data.runId,userId:user.id,action}
-      const response=await stub.fetch('https://versus/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+      if(action==='start'&&response.ok)return json({...await response.json(),user:{id:user.id,username:user.username}});
       if(action!=='finish'||!response.ok)return response
       const outcome=await response.json()
       if(outcome.rank<=3){const reward=await wallet(env,'/hydra-versus-reward',{userId:user.id,game:GAME,runId:data.runId,rank:outcome.rank});if(reward.ok)outcome.reward=(await reward.json()).amount??0}
@@ -164,9 +159,10 @@ export default {
       const user=await gameUser(request,env);if(!user?.id)return json({error:'Sign in to use the Balagan wallet.',signIn:'/auth/start'},401)
       const data=await request.json().catch(()=>({}));if(typeof data.runId!=='string'||!uuid.test(data.runId))return json({error:'run'},400)
       if(url.pathname.endsWith('/entry'))return wallet(env,'/entry',{userId:user.id,game:GAME,runId:data.runId})
-      if(!Number.isSafeInteger(data.milestone)||![35,70].includes(data.milestone))return json({error:'milestone'},400)
+      if(!Number.isSafeInteger(data.milestone)||!soloMilestones.includes(data.milestone))return json({error:'milestone'},400)
       const id=env.SOLO_SESSIONS.idFromName('hydra-solo-cap')
-      const earned=await env.SOLO_SESSIONS.get(id).fetch('https://sessions/reward',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:data.runId,action:'reward',milestone:data.milestone})})
+      const ownership=await wallet(env,'/hydra-solo-owner',{userId:user.id,game:GAME,runId:data.runId});if(!ownership.ok)return ownership;
+      const earned=await env.SOLO_SESSIONS.get(id).fetch('https://sessions/reward',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:data.runId,userId:user.id,action:'reward',legacyOwnerVerified:true,milestone:data.milestone})})
       if(!earned.ok)return earned
       return wallet(env,'/hydra-reward',{userId:user.id,game:GAME,runId:data.runId,milestone:data.milestone})
     }

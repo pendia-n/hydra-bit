@@ -9,16 +9,24 @@ export function monsterTarget(aggro,player,npcs,position) {
  for(const npc of npcs){if(!npc.userData.alive)continue;const d=Math.hypot(npc.position.x-position.x,npc.position.z-position.z);if(d<nearest){nearest=d;target=npc}}
  return target;
 }
-export function npcDirection(position,zone,threat,wander){
- const dx=position.x-zone.x,dz=position.z-zone.z,d=Math.hypot(dx,dz);
- if(d>zone.radius-5)return {x:-dx,z:-dz,speed:4.2,outside:d>zone.radius};
- let x=Math.sin(wander),z=Math.cos(wander),speed=1.4;
- if(threat){x=position.x-threat.x;z=position.z-threat.z;speed=4.2}
- const n=Math.hypot(x,z)||1;
- // Project predicted escape back into the safe interior.
- const px=position.x+x/n*5,pz=position.z+z/n*5;
- if(Math.hypot(px-zone.x,pz-zone.z)>zone.radius-3){x=zone.x-position.x;z=zone.z-position.z}
- return {x,z,speed,outside:false};
+// Safety has priority: outside the boundary every escape vector makes inward progress.
+export function npcDirection(position,zone,threat,wander,neighbors=[]){
+ const dx=position.x-zone.x,dz=position.z-zone.z,d=Math.hypot(dx,dz)||.001,inward={x:-dx/d,z:-dz/d};
+ const threats=(Array.isArray(threat)?threat:threat?[threat]:[]).filter(Boolean);
+ let fx=0,fz=0;
+ for(const t of threats){const x=position.x-t.x,z=position.z-t.z,l=Math.hypot(x,z)||.01;fx+=x/l/Math.max(1,l);fz+=z/l/Math.max(1,l)}
+ for(const n of neighbors){const x=position.x-n.x,z=position.z-n.z,l=Math.hypot(x,z);if(l>.01&&l<3){fx+=x/l*(3-l)*.4;fz+=z/l*(3-l)*.4}}
+ if(d>zone.radius-5){
+  const side=Math.sign(fx*(-inward.z)+fz*inward.x)||Math.sign(Math.sin(wander))||1;
+  // Avoid a blocker on the shortest inward route without circling away from safety.
+  const obstructed=threats.some(t=>{const x=t.x-position.x,z=t.z-position.z,along=x*inward.x+z*inward.z;return along>0&&along<12&&Math.abs(x*inward.z-z*inward.x)<6});
+  const tangent=obstructed?.7:0;
+  return {x:inward.x-inward.z*side*tangent,z:inward.z+inward.x*side*tangent,speed:4.2,outside:d>zone.radius};
+ }
+ let x=threats.length?fx:Math.sin(wander)+fx,z=threats.length?fz:Math.cos(wander)+fz;
+ const l=Math.hypot(x,z)||1,px=position.x+x/l*5,pz=position.z+z/l*5;
+ if(Math.hypot(px-zone.x,pz-zone.z)>zone.radius-3){const tangent=Math.max(-.7,Math.min(.7,x*(-inward.z)+z*inward.x));x=inward.x-inward.z*tangent;z=inward.z+inward.x*tangent}
+ return {x,z,speed:threats.length?4.2:1.4,outside:false};
 }
 export const attackDuration=1.1;
 export const impactTime=.52;
