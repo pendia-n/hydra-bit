@@ -1,3 +1,4 @@
+import {roundStats} from '../src/game/balance.mjs';
 import {createMatch,stepMatch,matchResult,publicMatch} from './versus-simulation.mjs';
 const json = (body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}})
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
@@ -60,7 +61,7 @@ export class SoloSessionRegistry {
     if(body.action==='reward'){
       if(![35,70].includes(body.milestone))return json({error:'milestone'},400)
       const row=this.state.storage.sql.exec('SELECT started,awarded FROM active_solo WHERE id=?',body.id).toArray()[0]
-      if(!row||now-row.started<body.milestone*180000)return json({error:'not-earned'},409)
+      if(!row||now-row.started<Array.from({length:body.milestone},(_,i)=>roundStats(i+1).duration*1000).reduce((a,b)=>a+b,0))return json({error:'not-earned'},409)
       const bit=body.milestone===35?1:2
       if(row.awarded&bit)return json({ok:true,duplicate:true})
       this.state.storage.sql.exec('UPDATE active_solo SET awarded=awarded|? WHERE id=?',bit,body.id)
@@ -92,7 +93,7 @@ export class VersusMatchRegistry {
   if(body.action==='step'){
    if(!Number.isSafeInteger(body.seq)||body.seq<=row.seq)return json({error:'sequence'},409);
    stepMatch(sim,body,Math.max(0,(now-row.touched)/1000));
-   sim.elapsed=Math.max(sim.elapsed,Math.min(600,(now-row.started)/1000));sim.ended=sim.player.hp<=0||sim.lost>=20||sim.elapsed>=600;
+   sim.elapsed=Math.max(sim.elapsed,Math.min(600,(now-row.started)/1000));sim.ended=sim.player.hp<=0||sim.lost>=(sim.deathLimit||20)||sim.elapsed>=600;
    const result=sim.ended?matchResult(sim):null;
    this.state.storage.sql.exec('UPDATE versus_v2 SET touched=?,seq=?,simulation=?,result=? WHERE id=?',now,body.seq,JSON.stringify(sim),result?JSON.stringify(result):null,body.id);
    return json(result?{...result,state:publicMatch(sim)}:{ok:true,state:publicMatch(sim),score:sim.npcs.filter(n=>n.hp>0).length*1000+sim.kills});

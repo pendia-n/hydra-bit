@@ -1,3 +1,4 @@
+import {roundStats,monsterStats,ranges,attackDamage,armoredDamage,shieldedDamage,progress} from './balance.mjs';
 import {safeZone, monsterTarget, npcDirection, hammerAngle, attackDuration, impactTime, attackPlan, bodyRadius, shieldTier, equipNextShield} from "./combat-rules.mjs";
 import * as THREE from "three";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
@@ -9,7 +10,9 @@ export function installGameplay(World) {
     originalNpc = p.spawnNpc,
     originalCreature = p.creature;
   p.creature = function (g, x, z, type, hp) {
-    originalCreature.call(this, g, x, z, type, hp);
+    const stats=monsterStats(type,this.balance?.level||this.round||1);
+    originalCreature.call(this, g, x, z, type, stats.hp);
+    Object.assign(g.userData,{hp:stats.hp,maxHp:stats.hp,defense:stats.defense});
     g.userData.hpBar = new THREE.Group();
     const bg = new THREE.Mesh(
         new THREE.PlaneGeometry(3, 0.16),
@@ -24,22 +27,7 @@ export function installGameplay(World) {
     g.userData.hpBar.position.y = type === "hydra" ? 13 : 7;
     g.add(g.userData.hpBar);
     g.userData.hpFill = fill;
-    g.userData.speed =
-      {
-        hydra: 4,
-        "three-headed lion": 5.5,
-        chimera: 4.8,
-        cyclops: 3.7,
-        Godzilla: 3.3,
-      }[type] || 3.5;
-    g.userData.damage =
-      {
-        hydra: 17,
-        "three-headed lion": 12,
-        chimera: 15,
-        cyclops: 19,
-        Godzilla: 24,
-      }[type] || 16;
+    g.userData.speed=stats.speed;
     g.userData.cd = 2;
     g.userData.attackMotion = 0;
     if (type === "hydra") g.userData.heads = [...(this.hydraHeads || [])];
@@ -61,7 +49,8 @@ export function installGameplay(World) {
     originalNpc.call(this, x, z);
     const n = this.npcs.at(-1);
     Object.assign(n.userData, {
-      hp: 100,
+      hp: this.balance?.npcHp||2000,
+      maxHp: this.balance?.npcHp||2000,
       defense: 0,
       dir: Math.random() * 6.28,
       outT: 0,
@@ -114,13 +103,14 @@ export function installGameplay(World) {
   };
   p.setupRound = function () {
     this.clearActors(true);
-    this.hp = 100;
+    this.balance=roundStats(this.round);
+    this.maxHp=this.balance.playerHp;this.hp=this.maxHp;
     this.player.position.set(0, 0, 20);
     this.yaw = this.pitch = 0;
     this.kills = 0;
     this.npcDeaths = 0;
     this.saved = 0;
-    this.time = this.mode === "versus" ? 600 : 180;
+    this.time = this.mode === "versus" ? 600 : this.balance.duration;
     this.ammoCounts =
       this.mode === "versus"
         ? [30, 10, 2]
@@ -143,17 +133,8 @@ export function installGameplay(World) {
     this.summonReady = !!this.carriedQuota;
     this.carriedQuota = 0;
     this.killWindow = [];
-    this.npcCount =
-      this.mode === "versus" ? 50 : 15 + Math.floor(Math.random() * 3);
-    this.npcDeathLimit =
-      this.mode === "versus"
-        ? 20
-        : Math.max(
-            3,
-            Math.ceil(
-              this.npcCount * Math.max(0.38, 0.95 - (this.round - 1) * 0.0055),
-            ),
-          );
+    this.npcCount=this.balance.npcCount;
+    this.npcDeathLimit=this.balance.deathLimit;
     for (let i = 0; i < this.npcCount; i++) {
       const a = Math.random() * 6.28,
         r = 10 + Math.random() * 60;
@@ -191,6 +172,7 @@ export function installGameplay(World) {
   p.report = function (extra = {}) {
     this.onUpdate({
       hp: Math.round(this.hp),
+      maxHp:this.maxHp||1000,npcMaxHp:this.balance?.npcHp||2000,npcDeathLimit:this.npcDeathLimit,
       round: this.round,
       time: this.format(this.time),
       kills: this.kills,
@@ -239,7 +221,7 @@ export function installGameplay(World) {
             .add(new THREE.Vector3(0, 2, 0))
             .sub(this.camera.position),
           proj = v.dot(dir);
-        if (proj > 0 && proj < 55) {
+        if (proj > 0 && proj <= ranges.magic+(bodyRadius[m.userData.type]||3)) {
           const d = v.clone().addScaledVector(dir, -proj).length();
           if (d < best) {
             best = d;
@@ -251,7 +233,7 @@ export function installGameplay(World) {
         ? target.position.clone()
         : this.camera.position.clone().addScaledVector(dir, 30);
       this.attackFx("storm", pos);
-      if (target) this.damageMonster(target, 140);
+      if (target) this.damageMonster(target, this.balance.weaponDamage[2]);
     } else {
       const arrow = this.weapon === 1;
       const projectile = new THREE.Group();
@@ -269,16 +251,14 @@ export function installGameplay(World) {
       projectile.position.copy(this.camera.position).addScaledVector(dir, .8);
       projectile.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
       this.scene.add(projectile);
-      (this.shots ||= []).push({ mesh: projectile, velocity: dir.clone().multiplyScalar(arrow ? 62 : 75), gravity: arrow ? 8 : 0, damage: arrow ? 68 : 50, life: 2 });
+      (this.shots ||= []).push({ mesh: projectile, velocity: dir.clone().multiplyScalar(arrow ? 62 : 75), gravity: arrow ? 8 : 0, damage: this.balance.weaponDamage[this.weapon], remaining:arrow?ranges.arrow:ranges.gun, life: 10 });
     }
     this.report();
   };
   p.damageMonster = function (m, amount, source = "player") {
     if (!m.userData.alive || m.userData.ally) return;
     const u = m.userData;
-    u.hp -=
-      amount *
-      (1 - (u.type === "hydra" ? 0.25 : u.type === "Godzilla" ? 0.35 : 0.1));
+    u.hp -= armoredDamage(amount,u.defense);
     if(source === "player") { u.aggro = true; if(u.strike && !u.strike.player)u.strike=null; }
     this.report({ notice: `${u.type} · ${Math.max(0, Math.ceil(u.hp))} HP` });
     if (u.hp <= 0) {
@@ -489,16 +469,16 @@ export function installGameplay(World) {
     }
   };
   p.gift = function (kind) {
-    const n = this.npcs.filter(n=>n.userData.alive && dist(n.position,this.player.position)<3.4 && (kind!=="potion"||n.userData.hp<100) && (kind!=="shield"||n.userData.defense<3)).sort((a,b)=>a.userData.hp-b.userData.hp)[0];
+    const n = this.npcs.filter(n=>n.userData.alive && dist(n.position,this.player.position)<3.4 && (kind!=="potion"||n.userData.hp<(n.userData.maxHp||100)) && (kind!=="shield"||!(n.userData.shieldHits>0))).sort((a,b)=>a.userData.hp-b.userData.hp)[0];
     if (!n) { this.report({notice:"Move close to an injured traveller for a potion, or an unprotected traveller for a shield"}); return; }
     if (kind === "potion" && this.potions > 0) {
-      n.userData.hp = Math.min(100, n.userData.hp + 50);
+      n.userData.hp = Math.min(n.userData.maxHp||100, n.userData.hp + (n.userData.maxHp||100)*.5);
       this.potions--;
       this.report({notice:`Traveller healed to ${Math.round(n.userData.hp)} HP`});
     }
     if (kind === "shield" && this.shields > 0) {
       const tier=equipNextShield(this.shieldQueue ||= Array(this.shields).fill('copper'),n.userData);
-      if(tier){this.shields=this.shieldQueue.length;this.wearShield?.(n,tier);this.report({notice:`${tier} shield equipped · defence ${n.userData.defense*18}%`});}
+      if(tier){this.shields=this.shieldQueue.length;this.wearShield?.(n,tier);this.report({notice:`${tier} shield equipped · ${n.userData.shieldHits} hits`});}
     }
     this.report();
   };
@@ -605,7 +585,7 @@ export function installGameplay(World) {
     this.fireCd = Math.max(0, this.fireCd - dt);
     this.iframes = Math.max(0, this.iframes - dt);
     this.zoneTime += dt;
-    const zone = safeZone(this.time, this.mode, this.zoneTime);
+    const zone = safeZone(this.time, this.mode, this.zoneTime,this.balance?.duration);
     const center = zone, radius = zone.radius;
     this.zone = zone;
     this.updateZoneVisual?.(zone);
@@ -624,7 +604,7 @@ export function installGameplay(World) {
           q.userData.alive = false;
           this.scene.remove(q);
           const t = q.userData.type;
-          if (t === "bandage") this.hp = Math.min(100, this.hp + 30);
+          if (t === "bandage") this.hp = Math.min(this.maxHp, this.hp + this.maxHp*.3);
           if (t === "potion") this.potions++;
           if (t === "bullets") this.ammoCounts[0] += 8;
           if (t === "arrows") this.ammoCounts[1] += 3;
@@ -645,7 +625,7 @@ export function installGameplay(World) {
         }
       }
       const movement = npcDirection(n.position, zone, nearest?.position, u.dir);
-      let vx = movement.x, vz = movement.z, speed = movement.speed;
+      let vx = movement.x, vz = movement.z, speed = movement.speed*(this.balance?.npcSpeed||1);
       if(movement.outside){u.outT+=dt;if(u.outT>20){u.hp-=5;u.outT=0}}else u.outT=0;
       if(!nearest)u.dir+=(Math.random()-.5)*dt;
       const l = Math.hypot(vx, vz) || 1;
@@ -669,7 +649,7 @@ export function installGameplay(World) {
         d = Math.hypot(dx, dz) || 1;
       const plan=attackPlan(u.type,d,player?.55:.45);
       if (d > plan.stop && !u.strike) {
-        const speed = u.speed * (0.78 + Math.min(0.4, this.round * 0.03));
+        const speed = u.speed;
         m.position.x += (dx / d) * speed * dt;
         m.position.z += (dz / d) * speed * dt;
       }
@@ -684,10 +664,10 @@ export function installGameplay(World) {
           a.hit=true;
           const type=a.kind || plan.kind;
           this.attackFx(type,m.position,a.target.position);
-          if(dist(m.position,a.target.position)<(a.range||plan.range)+.4){
-            if(type==='fire') (this.enemyHits ||= []).push({target:a.target,player:a.player,point:a.target.position.clone(),delay:.55,damage:u.damage});
-            else if(a.player&&this.iframes===0){this.hp=Math.max(0,this.hp-u.damage*(.7+Math.min(.35,this.round*.025)));this.iframes=.7}
-            else if(!a.player&&a.target.userData.alive){a.target.userData.hp-=u.damage*1.1*(1-.18*a.target.userData.defense);if(a.target.userData.hp<=0)this.killNpc(a.target)}
+          if(dist(m.position,a.target.position)<=(a.range||plan.range)){
+            if(type==='fire') (this.enemyHits ||= []).push({target:a.target,player:a.player,point:a.target.position.clone(),delay:.55,damage:attackDamage(type,this.balance?.level||this.round)});
+            else if(a.player&&this.iframes===0){this.hp=Math.max(0,this.hp-attackDamage(type,this.balance?.level||this.round));this.iframes=.7}
+            else if(!a.player&&a.target.userData.alive){a.target.userData.hp-=shieldedDamage(a.target.userData,attackDamage(type,this.balance?.level||this.round),this.balance?.level||this.round);if(a.target.userData.hp<=0)this.killNpc(a.target)}
           }
         }
         if(a.elapsed>=attackDuration)u.strike=null;
@@ -716,6 +696,7 @@ export function installGameplay(World) {
       const from = shot.mesh.position.clone();
       shot.velocity.y -= shot.gravity * dt;
       const step = shot.velocity.clone().multiplyScalar(dt);
+      if(Number.isFinite(shot.remaining)){step.clampLength(0,shot.remaining);shot.remaining-=step.length();if(shot.remaining<=0)shot.life=0;}
       const ray = new THREE.Raycaster(from, step.clone().normalize(), 0, step.length());
       const meshes = [];
       for (const enemy of this.monsters) if (enemy.userData.alive) enemy.traverse(o => { if (o.isMesh && o.parent !== enemy.userData.hpBar) meshes.push(o); });
@@ -775,9 +756,9 @@ export function installGameplay(World) {
       if (my.life <= 0) this.scene.remove(g);
     }
     this.myths = this.myths.filter((m) => m.life > 0);
-    for(const hit of this.helperHits||[]){hit.delay-=dt;if(hit.delay<=0&&hit.target.userData.alive&&this.monsters.includes(hit.target))this.damageMonster(hit.target,45,'helper');}
+    for(const hit of this.helperHits||[]){hit.delay-=dt;if(hit.delay<=0&&hit.target.userData.alive&&this.monsters.includes(hit.target))this.damageMonster(hit.target,45*(1+9*progress(this.balance?.level||this.round)),'helper');}
     this.helperHits=(this.helperHits||[]).filter(h=>h.delay>0);
-    for(const hit of this.enemyHits||[]){hit.delay-=dt;if(hit.delay<=0&&dist(hit.target.position,hit.point)<4){if(hit.player&&this.iframes===0){this.hp=Math.max(0,this.hp-hit.damage*.725);this.iframes=.7}else if(!hit.player&&hit.target.userData.alive){hit.target.userData.hp-=hit.damage*1.1*(1-.18*hit.target.userData.defense);if(hit.target.userData.hp<=0)this.killNpc(hit.target)}}}
+    for(const hit of this.enemyHits||[]){hit.delay-=dt;if(hit.delay<=0&&dist(hit.target.position,hit.point)<4){if(hit.player&&this.iframes===0){this.hp=Math.max(0,this.hp-hit.damage);this.iframes=.7}else if(!hit.player&&hit.target.userData.alive){hit.target.userData.hp-=shieldedDamage(hit.target.userData,hit.damage,this.balance?.level||this.round);if(hit.target.userData.hp<=0)this.killNpc(hit.target)}}}
     this.enemyHits=(this.enemyHits||[]).filter(h=>h.delay>0);
     this.resolveActorContacts?.();
     for (const e of this.effects) {

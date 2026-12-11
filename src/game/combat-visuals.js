@@ -9,10 +9,12 @@ export function installCombatVisuals(World){
   for(const m of this.monsters)if(m.userData.alive)bodies.push({position:m.position,radius:bodyRadius[m.userData.type]||3,weight:.12,large:true});
   for(const h of this.myths)if(h.life>0)bodies.push({position:h.group.position,radius:bodyRadius[h.kind]||3,weight:.12,large:true});
   separateBodies(bodies);
+  for(const n of this.npcs)if(n.userData.wornShield&&!n.userData.shieldTier)this.wearShield(n,null);
   this.camera.position.x=this.player.position.x;this.camera.position.z=this.player.position.z;
   for(const n of [...this.npcs,...this.monsters])if(n.userData.alive)n.position.y=this.height(n.position.x,n.position.z);
  };
  p.wearShield=function(n,tier){
+  if(!tier){const old=n.userData.shieldMesh;if(old){n.remove(old);old.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})}n.userData.shieldMesh=null;n.userData.wornShield=null;return;}
   if(!tier||n.userData.wornShield===tier)return;
   const old=n.userData.shieldMesh;if(old){n.remove(old);old.traverse(o=>{o.geometry?.dispose();if(o.material)o.material.dispose()})}
   const g=new T.Group(),face=new T.Shape();face.moveTo(-.27,.28);face.lineTo(.27,.28);face.lineTo(.23,-.13);face.quadraticCurveTo(0,-.43,-.23,-.13);face.closePath();

@@ -1,0 +1,13 @@
+# Hydra progression
+
+Solo stats interpolate linearly from round 1 to 100 and clamp after 100. All specified health, armour, attack and shield endpoints are in `src/game/balance.mjs`, shared with ranked authority.
+
+Design ranges: 10 reference pixels = 1 world metre, independent of screen size or zoom. Monster ranges are measured from their collision surface to the target collision surface. Gun and arrows stop travelling at their range; magic checks its range before damage. Ranked uses the same range scale. These are maximum attack ranges: melee actors still approach physical striking distance before starting their attack animation; flame and beam attacks begin at range.
+
+Armour uses `attack * 500 / (500 + armour)` so armour never makes a creature immune. Shields absorb flat damage for 25 gold / 19 silver / 12 copper successful attacks, including the final charge. Misses do not consume charges. FIFO inventory is preserved; broken equipment disappears.
+
+Player HP 1,000 to 100,000; NPC HP 2,000 to 3,300. NPC population 100 to 50. Allowed deaths are floor(population * percentage), 95% to 50%; loss occurs on the next death (96th / 26th at the endpoints).
+
+Implementation defaults for unspecified endpoints: solo duration 180 to 300 seconds; monster speed 1 to 1.5 times its species speed; NPC speed 1 to 1.35 times its base movement. HVM remains 10 minutes and chooses one shared difficulty profile uniformly from levels 50 through 100. Healing restores 50% NPC max HP / 30% player max HP, capped at max. Myth helper damage scales with level; its 72-second lifetime is unchanged.
+
+Economy unchanged: solo free, 10 tokens per 35 cleared rounds, maximum 35 active solo games; HVM entry 15, first 20, second/third 15. Reward elapsed-time checks account for the longer solo rounds.

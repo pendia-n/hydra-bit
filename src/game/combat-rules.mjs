@@ -1,5 +1,6 @@
-export function safeZone(time, mode, elapsed) {
- const progress=Math.max(0,Math.min(1,1-time/(mode==='versus'?600:180)));
+import {ranges,attackDistance,shieldCharges} from './balance.mjs';
+export function safeZone(time, mode, elapsed, duration=180) {
+ const progress=Math.max(0,Math.min(1,1-time/(mode==='versus'?600:duration)));
  return {x:Math.sin(elapsed*.07)*18*progress,z:Math.cos(elapsed*.05)*14*progress,radius:(mode==='versus'?90:100)-progress*(mode==='versus'?55:68)};
 }
 export function monsterTarget(aggro,player,npcs,position) {
@@ -29,10 +30,11 @@ export function hammerAngle(elapsed){
 }
 export const bodyRadius={hydra:5.5,'three-headed lion':3.2,chimera:3.4,cyclops:2.6,Godzilla:4.3,storm:6,slap:3,burn:2.4};
 export function attackPlan(type,distance,targetRadius=.55){
- const radius=bodyRadius[type]||3,contact=radius+targetRadius+.9;
- if(type==='chimera')return {kind:'fire',stop:Math.max(contact,15),range:30,trigger:30,cooldown:2.8};
- if(type==='Godzilla')return distance<12?{kind:'tail',stop:contact,range:12,trigger:contact+2,cooldown:2.8}:{kind:'beam',stop:26,range:65,trigger:65,cooldown:3.3};
- return {kind:type==='cyclops'?'hammer':type==='hydra'?'bite':'claw',stop:contact,range:contact+2,trigger:contact+.4,cooldown:2.1};
+ const contact=(bodyRadius[type]||3)+targetRadius+.9;
+ const kind=type==='chimera'?'fire':type==='Godzilla'?(distance<=attackDistance(type,'tail',targetRadius)?'tail':'beam'):type==='cyclops'?'hammer':type==='hydra'?'bite':'claw';
+ const range=attackDistance(type,kind,targetRadius);
+ const ranged=kind==='beam'||kind==='fire';
+ return {kind,range,trigger:ranged?range:Math.min(range,contact+.4),stop:ranged?Math.max(contact,range-(kind==='beam'?8:3)):contact,cooldown:kind==='beam'?3.3:kind==='fire'||kind==='tail'?2.8:2.1};
 }
 export function attackEnvelope(elapsed){if(elapsed<.24||elapsed>1.1)return 0;return elapsed<.52?(elapsed-.24)/.28:Math.max(0,1-(elapsed-.52)/.58)}
 // Positions are mutable {x,z}; the same solver runs in solo and ranked authority.
@@ -46,4 +48,4 @@ export function separateBodies(bodies){
 }
 export const shieldPower={copper:1,silver:2,gold:3};
 export function shieldTier(type){return type.endsWith('gold')?'gold':type.endsWith('silver')?'silver':'copper'}
-export function equipNextShield(queue,npc){if(!queue.length||npc.defense>=3)return null;const tier=queue.shift();npc.defense=Math.min(3,npc.defense+shieldPower[tier]);npc.shieldTier=tier;return tier}
+export function equipNextShield(queue,npc){if(!queue.length||npc.shieldHits>0)return null;const tier=queue.shift();npc.defense=shieldPower[tier];npc.shieldTier=tier;npc.shieldHits=shieldCharges[tier];return tier}
